@@ -578,3 +578,20 @@ footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0
   box-shadow: 0 8px 30px rgba(224, 30, 38, 0.35);
   cursor: pointer;
 }
+
+/* Tela de login: arte do clã borrada atrás, em tela cheia */
+body.login-ativo::before {
+  content: "";
+  position: fixed;
+  inset: -28px;
+  z-index: 0;
+  background: url("capa.jpg") center / cover no-repeat;
+  filter: blur(22px) brightness(0.5) saturate(1.15);
+  pointer-events: none;
+}
+body.login-ativo > header,
+body.login-ativo > main,
+body.login-ativo > footer {
+  position: relative;
+  z-index: 1;
+}

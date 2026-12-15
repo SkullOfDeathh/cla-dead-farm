@@ -210,6 +210,8 @@ function mostrarTela(id) {
   el("carregando").classList.add("oculto");
   el("btn-sair").classList.toggle("oculto", id === "tela-auth");
   el("btn-menu").classList.toggle("oculto", id !== "tela-app");
+  // Fundo borrado com a arte do clã só na tela de login.
+  document.body.classList.toggle("login-ativo", id === "tela-auth");
   fecharMenu();
 }
 
