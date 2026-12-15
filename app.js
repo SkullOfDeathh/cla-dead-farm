@@ -29,6 +29,15 @@ const sb = configurado
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
 
+// Aba aberta no momento: é lembrada pra salvar opções sem voltar
+// pra aba inicial (Registrar) a cada salvamento/recarregamento.
+let abaAtiva = sessionStorage.getItem("claDeadAba") || "painel-registrar";
+
+function lembrarAba(id) {
+  abaAtiva = id;
+  try { sessionStorage.setItem("claDeadAba", id); } catch { /* sem storage, segue só na memória */ }
+}
+
 const estado = {
   usuario: null,
   perfil: null,
@@ -369,6 +378,8 @@ async function carregarEntregas(semana, admin) {
 
 async function carregarTudo() {
   if (!sb || !estado.usuario) return;
+  const rolagemAnterior = window.scrollY;
+  const jaEstavaNoApp = !el("tela-app").classList.contains("oculto");
   el("carregando").classList.remove("oculto");
   try {
     estado.perfil = await carregarPerfil();
@@ -408,6 +419,8 @@ async function carregarTudo() {
     montarAbas(admin);
     renderizarTudo(admin);
     mostrarTela("tela-app");
+    // Salvar uma opção não joga a pessoa pro topo da página.
+    if (jaEstavaNoApp) window.scrollTo(0, rolagemAnterior);
   } catch (erro) {
     console.error(erro);
     el("carregando").textContent = "Erro ao carregar. Verifique sua conexão e recarregue a página.";
@@ -434,12 +447,16 @@ function montarAbas(admin) {
   }
   const nav = el("abas-app");
   nav.innerHTML = "";
-  abas.forEach((aba, i) => {
+  // Reabre na aba onde a pessoa estava (não volta pra inicial ao salvar).
+  const abaInicial = abas.some(a => a.id === abaAtiva) ? abaAtiva : "painel-registrar";
+  lembrarAba(abaInicial);
+  abas.forEach((aba) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "aba" + (i === 0 ? " ativa" : "");
+    btn.className = "aba" + (aba.id === abaInicial ? " ativa" : "");
     btn.textContent = aba.rotulo;
     btn.addEventListener("click", () => {
+      lembrarAba(aba.id);
       nav.querySelectorAll(".aba").forEach(b => b.classList.remove("ativa"));
       btn.classList.add("ativa");
       document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
@@ -448,7 +465,7 @@ function montarAbas(admin) {
     nav.appendChild(btn);
   });
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
-  el("painel-registrar").classList.remove("oculto");
+  el(abaInicial).classList.remove("oculto");
 }
 
 // ---------- renderização ----------
@@ -456,7 +473,8 @@ function montarAbas(admin) {
 function renderizarTudo(admin) {
   // Líderes no formulário de entrega
   const seletorLider = el("ent-lider");
-  const liderSelecionado = seletorLider.value;
+  // Lembra o último Comando escolhido, mesmo se a página recarregar.
+  const liderSelecionado = seletorLider.value || sessionStorage.getItem("claDeadComando") || "";
   seletorLider.innerHTML = estado.lideres.length
     ? `<option value="">Selecione o Comando…</option>` +
       estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
@@ -729,21 +747,58 @@ el("form-metas").addEventListener("submit", async (ev) => {
   el("ok-metas").textContent = "Metas salvas! ✅";
 });
 
-// Seletores de cargo (oficiais do Comando e membros)
+// Mostra "Salvo ✓" do ladinho do seletor, sem sair da aba.
+function mostrarSalvo(seletor) {
+  if (!seletor) return;
+  const aviso = document.createElement("span");
+  aviso.className = "salvo-ok";
+  aviso.textContent = "Salvo ✓";
+  seletor.insertAdjacentElement("afterend", aviso);
+  setTimeout(() => aviso.remove(), 2200);
+}
+
+// Seletores de cargo (oficiais do Comando e membros):
+// salvam na hora, no lugar, sem recarregar nem voltar pra aba inicial.
 document.addEventListener("change", async (ev) => {
   if (!sb) return;
   const sel = ev.target;
+  if (sel.id === "ent-lider") {
+    try { sessionStorage.setItem("claDeadComando", sel.value); } catch { /* segue sem salvar */ }
+    return;
+  }
   if (sel.dataset.cargoLider) {
-    const { error } = await sb.from("lideres")
-      .update({ cargo: sel.value }).eq("id", sel.dataset.cargoLider);
-    if (error) { alert("Não consegui alterar o cargo. Tente de novo."); }
-    await carregarTudo();
+    const id = sel.dataset.cargoLider;
+    const novo = sel.value;
+    const oficial = estado.lideres.find(l => String(l.id) === id);
+    const anterior = oficial?.cargo || "COMANDO";
+    sel.disabled = true;
+    const { error } = await sb.from("lideres").update({ cargo: novo }).eq("id", id);
+    sel.disabled = false;
+    if (error) {
+      sel.value = anterior;
+      alert("Não consegui alterar o cargo. Tente de novo.");
+      return;
+    }
+    if (oficial) oficial.cargo = novo;
+    renderizarTudo(true);
+    mostrarSalvo(document.querySelector(`[data-cargo-lider="${id}"]`));
   }
   if (sel.dataset.cargoMembro) {
-    const { error } = await sb.from("profiles")
-      .update({ cargo: sel.value || null }).eq("id", sel.dataset.cargoMembro);
-    if (error) { alert("Não consegui alterar o cargo. Tente de novo."); }
-    await carregarTudo();
+    const id = sel.dataset.cargoMembro;
+    const novo = sel.value || null;
+    const membro = estado.todosPerfis.find(p => String(p.id) === id);
+    const anterior = membro?.cargo || "";
+    sel.disabled = true;
+    const { error } = await sb.from("profiles").update({ cargo: novo }).eq("id", id);
+    sel.disabled = false;
+    if (error) {
+      sel.value = anterior;
+      alert("Não consegui alterar o cargo. Tente de novo.");
+      return;
+    }
+    if (membro) membro.cargo = novo;
+    renderizarTudo(true);
+    mostrarSalvo(document.querySelector(`[data-cargo-membro="${id}"]`));
   }
 });
 
