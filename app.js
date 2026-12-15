@@ -494,7 +494,13 @@ function montarAbas(admin) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "menu-item" + (aba.id === abaInicial ? " ativa" : "");
-    btn.textContent = `${aba.icone} ${aba.rotulo}`;
+    const rotuloItem = document.createElement("span");
+    rotuloItem.textContent = `${aba.icone} ${aba.rotulo}`;
+    btn.appendChild(rotuloItem);
+    const badgeItem = document.createElement("span");
+    badgeItem.className = "menu-item-badge oculto";
+    badgeItem.dataset.aba = aba.id;
+    btn.appendChild(badgeItem);
     btn.addEventListener("click", async () => {
       mostrarPainel(aba.id);
       fecharMenu();
@@ -539,6 +545,13 @@ function atualizarBadge(admin) {
   badge.textContent = total > 99 ? "99+" : String(total);
   badge.classList.toggle("oculto", total === 0);
   el("btn-menu").setAttribute("aria-label", total ? `Abrir menu (${total} pendência(s))` : "Abrir menu");
+  // Bolinha em cada aba do menu, pra saber onde está a novidade.
+  const porAba = { "painel-aprovacoes": cadastrosPendentes, "painel-aprovar": entregasPendentes };
+  document.querySelectorAll(".menu-item-badge").forEach(b => {
+    const n = porAba[b.dataset.aba] || 0;
+    b.textContent = n > 99 ? "99+" : String(n);
+    b.classList.toggle("oculto", n === 0);
+  });
 }
 
 // ---------- menu lateral (☰) ----------

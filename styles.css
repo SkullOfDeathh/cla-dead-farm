@@ -545,3 +545,17 @@ footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0
   padding-left: 10px;
   padding-right: 10px;
 }
+
+.menu-item { display: flex; align-items: center; gap: 0.5rem; }
+.menu-item-badge {
+  margin-left: auto;
+  min-width: 1.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: #e01e26;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.4;
+}
