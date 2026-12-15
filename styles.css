@@ -585,8 +585,8 @@ body.login-ativo::before {
   position: fixed;
   inset: -40px;
   z-index: 0;
-  background: url("capa.jpg") center 18% / cover no-repeat;
-  filter: blur(13px) brightness(0.85) saturate(1.4);
+  background: url("capa.jpg") center / cover no-repeat;
+  filter: blur(18px) brightness(0.55) saturate(1.25);
   pointer-events: none;
 }
 body.login-ativo::after {
@@ -595,8 +595,8 @@ body.login-ativo::after {
   inset: 0;
   z-index: 0;
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(224, 30, 38, 0.22), transparent 55%),
-    linear-gradient(rgba(7, 7, 8, 0.18), rgba(7, 7, 8, 0.45));
+    radial-gradient(ellipse at 50% 0%, rgba(224, 30, 38, 0.14), transparent 55%),
+    linear-gradient(rgba(7, 7, 8, 0.25), rgba(7, 7, 8, 0.62));
   pointer-events: none;
 }
 body.login-ativo > header,
@@ -604,4 +604,27 @@ body.login-ativo > main,
 body.login-ativo > footer {
   position: relative;
   z-index: 1;
+}
+
+/* Login sem foto em cartão: só o slogan sobre o fundo borrado */
+.capa-texto-login {
+  text-align: center;
+  padding: 6px 0 16px;
+}
+.capa-texto-login .slogan {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 1.05rem;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
+}
+.capa-texto-login .slogan span { color: var(--vermelho-vivo); }
+.capa-texto-login .oxide-tag {
+  margin: 2px 0 0;
+  letter-spacing: 0.35em;
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  color: var(--texto-suave);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
 }
