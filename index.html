@@ -3,8 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0a0a0b">
-<title>Clã Dead — Farm</title>
+<meta name="theme-color" content="#070708">
+<title>Clã Dead — Farm | Skull of Death · Oxide Mobile</title>
+<meta name="description" content="Controle de farm do Clã Dead (Skull of Death) no Oxide Mobile: registre entregas de Gasolina, Sulfur e Madeira e acompanhe a meta da semana.">
+<meta property="og:title" content="Clã Dead — Controle de Farm">
+<meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
+<meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -12,16 +16,10 @@
 
 <header class="topo">
   <div class="marca">
-    <svg class="caveira" viewBox="0 0 100 100" aria-hidden="true">
-      <path d="M50 8c-20 0-34 14-34 33 0 12 6 20 13 25v12c0 3 2 5 5 5h32c3 0 5-2 5-5V66c7-5 13-13 13-25C84 22 70 8 50 8z" fill="#e8e8e8"/>
-      <circle cx="36" cy="45" r="8" fill="#0a0a0b"/>
-      <circle cx="64" cy="45" r="8" fill="#0a0a0b"/>
-      <path d="M50 54l-5 9h10z" fill="#0a0a0b"/>
-      <path d="M40 78v-8M50 80v-10M60 78v-8" stroke="#0a0a0b" stroke-width="4" stroke-linecap="round"/>
-    </svg>
+    <img class="logo-cla" src="logo.jpg" alt="Emblema Skull of Death">
     <div>
       <h1>CLÃ <span>DEAD</span></h1>
-      <p class="subtitulo">Controle de Farm</p>
+      <p class="subtitulo">Skull of Death · <span class="oxide">Oxide Mobile</span></p>
     </div>
   </div>
   <button id="btn-sair" class="btn-sair oculto" type="button">Sair</button>
@@ -36,6 +34,13 @@
 
   <!-- ============ LOGIN / CRIAR CONTA ============ -->
   <section id="tela-auth" class="oculto">
+    <div class="capa">
+      <img src="capa.jpg" alt="Skull of Death — Clã Dead no Oxide Mobile">
+      <div class="capa-texto">
+        <p class="slogan">Farm com <span>disciplina</span> 💀</p>
+        <p class="oxide-tag">Oxide Mobile</p>
+      </div>
+    </div>
     <div class="cartao">
       <div class="abas-auth" role="tablist">
         <button id="aba-login" class="aba ativa" type="button">Entrar</button>
@@ -139,6 +144,10 @@
               <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
             </div>
           </div>
+          <label for="ent-lider">Entregue para qual líder?</label>
+          <select id="ent-lider" required>
+            <option value="">Selecione o líder…</option>
+          </select>
           <button class="btn btn-primario btn-grande" type="submit">Enviar entrega</button>
           <p class="msg-erro" id="erro-entrega" role="alert"></p>
           <p class="msg-ok" id="ok-entrega" role="status"></p>
@@ -211,6 +220,34 @@
       </div>
     </div>
 
+    <!-- Admin: aprovar entregas -->
+    <div id="painel-aprovar-entregas" class="painel oculto">
+      <div class="cartao">
+        <h2>Entregas aguardando confirmação</h2>
+        <p class="dica">Confira com o líder se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
+        <div id="lista-entregas-pendentes"></div>
+      </div>
+    </div>
+
+    <!-- Admin: líderes -->
+    <div id="painel-lideres" class="painel oculto">
+      <div class="cartao">
+        <h2>Líderes que recebem entregas</h2>
+        <p class="dica">Cadastre o nick de cada líder. Ao registrar uma entrega, o membro escolhe pra qual líder entregou.</p>
+        <form id="form-lider" novalidate>
+          <label for="novo-lider">Nick do líder</label>
+          <input id="novo-lider" type="text" placeholder="Ex.: DEAD OFICIAL" maxlength="40" required>
+          <button class="btn btn-primario btn-grande" type="submit">Adicionar líder</button>
+          <p class="msg-erro" id="erro-lider" role="alert"></p>
+          <p class="msg-ok" id="ok-lider" role="status"></p>
+        </form>
+      </div>
+      <div class="cartao">
+        <h2>Líderes cadastrados</h2>
+        <div id="lista-lideres"></div>
+      </div>
+    </div>
+
     <!-- Admin: histórico geral -->
     <div id="painel-historico-geral" class="painel oculto">
       <div class="cartao">
@@ -224,7 +261,7 @@
 </main>
 
 <footer>
-  <p>Clã Dead — farm com disciplina. 💀</p>
+  <p>Clã Dead — Skull of Death 💀<br><span class="oxide">OXIDE MOBILE</span> · farm com disciplina</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

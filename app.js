@@ -24,7 +24,8 @@ const estado = {
   metas: null,          // { gasolina, sulfur, madeira } ou null
   minhasEntregas: [],   // entregas do usuário na semana
   todosPerfis: [],      // admin: todos os perfis
-  todasEntregas: []     // admin: entregas da semana de todos
+  todasEntregas: [],    // admin: entregas da semana de todos
+  lideres: []           // nicks dos líderes que recebem entregas
 };
 
 // ---------- utilidades de data/semana ----------
@@ -78,14 +79,38 @@ function numeroInteiro(valor) {
 
 // ---------- cálculos de progresso ----------
 
+function statusEntrega(e) {
+  return e.status || "aprovada";
+}
+
+// Só entregas aprovadas contam pra meta.
 function somarEntregas(entregas) {
   const total = { gasolina: 0, sulfur: 0, madeira: 0 };
   for (const e of entregas) {
+    if (statusEntrega(e) !== "aprovada") continue;
     total.gasolina += e.gasolina || 0;
     total.sulfur += e.sulfur || 0;
     total.madeira += e.madeira || 0;
   }
   return total;
+}
+
+function somarPendentes(entregas) {
+  const total = { gasolina: 0, sulfur: 0, madeira: 0 };
+  for (const e of entregas) {
+    if (statusEntrega(e) !== "pendente") continue;
+    total.gasolina += e.gasolina || 0;
+    total.sulfur += e.sulfur || 0;
+    total.madeira += e.madeira || 0;
+  }
+  return total;
+}
+
+function seloStatusEntrega(e) {
+  const s = statusEntrega(e);
+  if (s === "aprovada") return `<span class="status status-completo">✅ aprovada</span>`;
+  if (s === "rejeitada") return `<span class="status status-nao-iniciou">❌ rejeitada</span>`;
+  return `<span class="status status-andamento">⏳ aguardando confirmação</span>`;
 }
 
 function progressoDe(entregue, metas) {
@@ -349,6 +374,12 @@ async function carregarTudo() {
 
     const admin = estado.perfil.role === "admin";
     estado.metas = await carregarMetas(semana);
+    const { data: lideres, error: erroLideres } = await sb
+      .from("lideres")
+      .select("*")
+      .order("nome", { ascending: true });
+    if (erroLideres) throw erroLideres;
+    estado.lideres = lideres || [];
     if (admin) {
       const { data: perfis, error } = await sb
         .from("profiles")
@@ -379,10 +410,13 @@ function montarAbas(admin) {
     { id: "painel-historico", rotulo: "Meu histórico" }
   ];
   if (admin) {
+    const pendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
     abas.push(
       { id: "painel-resumo", rotulo: "Resumo do clã" },
+      { id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas" },
       { id: "painel-aprovacoes", rotulo: "Aprovações" },
       { id: "painel-metas", rotulo: "Metas" },
+      { id: "painel-lideres", rotulo: "Líderes" },
       { id: "painel-historico-geral", rotulo: "Entregas da semana" }
     );
   }
@@ -408,17 +442,31 @@ function montarAbas(admin) {
 // ---------- renderização ----------
 
 function renderizarTudo(admin) {
-  // Meu progresso
+  // Líderes no formulário de entrega
+  const seletorLider = el("ent-lider");
+  const liderSelecionado = seletorLider.value;
+  seletorLider.innerHTML = estado.lideres.length
+    ? `<option value="">Selecione o líder…</option>` +
+      estado.lideres.map(l => `<option value="${escapar(l.nome)}">${escapar(l.nome)}</option>`).join("")
+    : `<option value="">Nenhum líder cadastrado ainda</option>`;
+  if (liderSelecionado) seletorLider.value = liderSelecionado;
+
+  // Meu progresso (só aprovadas contam; pendentes aparecem à parte)
   const meuTotal = somarEntregas(estado.minhasEntregas);
-  el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas);
+  const meuPendente = somarPendentes(estado.minhasEntregas);
+  const temPendente = meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira > 0;
+  el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas) +
+    (temPendente
+      ? `<p class="dica">⏳ Aguardando confirmação do líder: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
+      : "");
 
   // Meu histórico
   el("meu-historico").innerHTML = estado.minhasEntregas.length
     ? `<ul class="lista">${estado.minhasEntregas.map(e => `
         <li>
           <div>
-            <span class="valores">⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span><br>
-            <span class="quando">${formatarDataHora(e.created_at)}</span>
+            <span class="valores">⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? ` · entregue para <strong>${escapar(e.lider)}</strong>` : ""}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
@@ -447,6 +495,17 @@ function renderizarTudo(admin) {
   const totalCla = somarEntregas(estado.todasEntregas);
   const completos = linhasMembros.filter(l => l.prog.status === "completo").length;
 
+  const entregasPendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente");
+
+  // Total recebido por líder (só entregas aprovadas)
+  const porLider = new Map();
+  for (const e of estado.todasEntregas) {
+    if (statusEntrega(e) !== "aprovada") continue;
+    const nome = e.lider || "Sem líder informado";
+    if (!porLider.has(nome)) porLider.set(nome, []);
+    porLider.get(nome).push(e);
+  }
+
   el("resumo-cla").innerHTML = `
     <div class="resumo-numeros">
       ${RECURSOS.map(r => `
@@ -457,9 +516,45 @@ function renderizarTudo(admin) {
     </div>
     <p class="resumo-membros">
       <strong>${completos}</strong> de <strong>${aprovados.length}</strong> membros completaram a meta da semana.
+      ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> entrega(s) aguardando sua confirmação (aba Aprovar entregas).` : ""}
       ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> cadastro(s) aguardando aprovação.` : ""}
       ${estado.metas ? "" : "<br>⚠️ As metas desta semana ainda não foram definidas (aba Metas)."}
-    </p>`;
+    </p>
+    ${porLider.size ? `
+    <h3 class="subtitulo-secao">Recebido por líder (aprovado)</h3>
+    <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
+      const t = somarEntregas(lista);
+      return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
+        <span class="valores">⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}</span></div></li>`;
+    }).join("")}</ul>` : ""}`;
+
+  // Entregas aguardando confirmação
+  const nomePorIdPend = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
+  el("lista-entregas-pendentes").innerHTML = entregasPendentes.length
+    ? `<ul class="lista">${entregasPendentes.map(e => `
+        <li>
+          <div>
+            <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
+            <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span><br>
+            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? ` · entregue para <strong>${escapar(e.lider)}</strong>` : " · sem líder informado"}</span>
+          </div>
+          <div class="acoes">
+            <button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
+            <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>
+          </div>
+        </li>`).join("")}</ul>`
+    : `<p class="vazio">Nenhuma entrega aguardando confirmação. 🎉</p>`;
+
+  // Líderes cadastrados
+  el("lista-lideres").innerHTML = estado.lideres.length
+    ? `<ul class="lista">${estado.lideres.map(l => `
+        <li>
+          <div><span class="quem">👑 ${escapar(l.nome)}</span></div>
+          <div class="acoes">
+            <button type="button" class="btn btn-mini btn-remover" data-excluir-lider="${l.id}">Remover</button>
+          </div>
+        </li>`).join("")}</ul>`
+    : `<p class="vazio">Nenhum líder cadastrado. Adicione os nicks acima pra os membros poderem registrar entregas.</p>`;
 
   el("tabela-membros").innerHTML = aprovados.length ? `
     <div class="tabela-wrap"><table>
@@ -523,8 +618,8 @@ function renderizarTudo(admin) {
         <li>
           <div>
             <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span><br>
-            <span class="quando">${formatarDataHora(e.created_at)}</span>
+            <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? ` · entregue para <strong>${escapar(e.lider)}</strong>` : ""}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
@@ -543,14 +638,21 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const gasolina = numeroInteiro(el("ent-gasolina").value);
   const sulfur = numeroInteiro(el("ent-sulfur").value);
   const madeira = numeroInteiro(el("ent-madeira").value);
+  const lider = el("ent-lider").value;
   if (gasolina + sulfur + madeira === 0) {
     el("erro-entrega").textContent = "Informe pelo menos um recurso maior que zero.";
+    return;
+  }
+  if (!lider) {
+    el("erro-entrega").textContent = estado.lideres.length
+      ? "Selecione pra qual líder você entregou."
+      : "Nenhum líder cadastrado ainda. Avise o líder do clã pra cadastrar os líderes no site.";
     return;
   }
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
   const { error } = await sb.from("deliveries").insert({
-    user_id: estado.usuario.id, gasolina, sulfur, madeira
+    user_id: estado.usuario.id, gasolina, sulfur, madeira, lider
   });
   btn.disabled = false;
   if (error) {
@@ -561,9 +663,28 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   el("ent-gasolina").value = 0;
   el("ent-sulfur").value = 0;
   el("ent-madeira").value = 0;
-  el("ok-entrega").textContent = "Entrega registrada! ✅";
   await carregarTudo();
-  el("ok-entrega").textContent = "Entrega registrada! ✅";
+  el("ok-entrega").textContent = `Entrega registrada para ${lider}! ⏳ Ela conta pra meta assim que o admin confirmar com o líder.`;
+});
+
+el("form-lider").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!sb) return;
+  el("erro-lider").textContent = "";
+  el("ok-lider").textContent = "";
+  const nome = el("novo-lider").value.trim();
+  if (!nome) { el("erro-lider").textContent = "Digite o nick do líder."; return; }
+  const { error } = await sb.from("lideres").insert({ nome });
+  if (error) {
+    el("erro-lider").textContent = (error.message || "").includes("duplicate")
+      ? "Esse líder já está cadastrado."
+      : "Não consegui adicionar. Tente de novo.";
+    console.error(error);
+    return;
+  }
+  el("novo-lider").value = "";
+  await carregarTudo();
+  el("ok-lider").textContent = `Líder ${nome} adicionado! ✅`;
 });
 
 el("form-metas").addEventListener("submit", async (ev) => {
@@ -590,7 +711,7 @@ el("form-metas").addEventListener("submit", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider]");
   if (!alvo) return;
 
   if (alvo.dataset.aprovar) {
@@ -627,6 +748,32 @@ document.addEventListener("click", async (ev) => {
     if (error) { alert("Não consegui excluir. Tente de novo."); alvo.disabled = false; return; }
     await carregarTudo();
   }
+
+  if (alvo.dataset.aprovarEntrega) {
+    alvo.disabled = true;
+    const { error } = await sb.from("deliveries")
+      .update({ status: "aprovada" }).eq("id", alvo.dataset.aprovarEntrega);
+    if (error) { alert("Não consegui aprovar. Tente de novo."); alvo.disabled = false; return; }
+    await carregarTudo();
+  }
+
+  if (alvo.dataset.rejeitarEntrega) {
+    if (!confirm("Rejeitar esta entrega? Ela não vai contar pra meta do membro.")) return;
+    alvo.disabled = true;
+    const { error } = await sb.from("deliveries")
+      .update({ status: "rejeitada" }).eq("id", alvo.dataset.rejeitarEntrega);
+    if (error) { alert("Não consegui rejeitar. Tente de novo."); alvo.disabled = false; return; }
+    await carregarTudo();
+  }
+
+  if (alvo.dataset.excluirLider) {
+    if (!confirm("Remover este líder da lista? As entregas já registradas pra ele continuam no histórico.")) return;
+    alvo.disabled = true;
+    const { error } = await sb.from("lideres")
+      .delete().eq("id", alvo.dataset.excluirLider);
+    if (error) { alert("Não consegui remover. Tente de novo."); alvo.disabled = false; return; }
+    await carregarTudo();
+  }
 });
 
 // Copiar resumo pro Discord
@@ -644,7 +791,24 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   if (estado.metas) {
     texto += `🎯 Meta por membro: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira}\n`;
   }
-  texto += `📦 Total do clã: ⛽ ${totalCla.gasolina} · 🧪 ${totalCla.sulfur} · 🪵 ${totalCla.madeira}\n\n`;
+  texto += `📦 Total do clã (aprovado): ⛽ ${totalCla.gasolina} · 🧪 ${totalCla.sulfur} · 🪵 ${totalCla.madeira}\n`;
+  const porLiderDiscord = new Map();
+  for (const e of estado.todasEntregas) {
+    if (statusEntrega(e) !== "aprovada") continue;
+    const nome = e.lider || "Sem líder informado";
+    if (!porLiderDiscord.has(nome)) porLiderDiscord.set(nome, []);
+    porLiderDiscord.get(nome).push(e);
+  }
+  if (porLiderDiscord.size) {
+    texto += `👑 Recebido por líder:\n`;
+    for (const [nome, lista] of porLiderDiscord) {
+      const t = somarEntregas(lista);
+      texto += `• ${nome}: ⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}\n`;
+    }
+  }
+  const pendentesDiscord = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
+  if (pendentesDiscord) texto += `⏳ ${pendentesDiscord} entrega(s) aguardando confirmação do líder.\n`;
+  texto += `\n`;
 
   const completos = [];
   const devendo = [];

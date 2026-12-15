@@ -1,17 +1,20 @@
-/* CLÃ DEAD — tema escuro preto/vermelho, mobile-first */
+/* CLÃ DEAD — Skull of Death · Oxide Mobile
+   Identidade: preto fosco + vermelho sangue, mobile-first */
 
 :root {
-  --fundo: #0a0a0b;
-  --superficie: #141416;
-  --superficie-2: #1c1c1f;
-  --borda: #2b2b2f;
-  --texto: #f2f2f2;
-  --texto-fraco: #a7a7ad;
+  --fundo: #070708;
+  --superficie: rgba(18, 18, 20, 0.92);
+  --superficie-2: #1b1b1e;
+  --borda: #333338;
+  --borda-vermelha: rgba(224, 30, 38, 0.45);
+  --texto: #f4f1ec;
+  --texto-fraco: #a9a49b;
   --vermelho: #e01e26;
-  --vermelho-escuro: #a31219;
+  --vermelho-vivo: #ff2e35;
+  --vermelho-escuro: #8f0f16;
   --verde: #2fbf71;
   --amarelo: #f5b301;
-  --raio: 14px;
+  --raio: 12px;
 }
 
 * { box-sizing: border-box; }
@@ -27,12 +30,13 @@ html, body {
 }
 
 body {
-  background:
-    radial-gradient(900px 420px at 50% -120px, rgba(224, 30, 38, 0.16), transparent 60%),
-    var(--fundo);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  background:
+    linear-gradient(rgba(7, 7, 8, 0.88), rgba(7, 7, 8, 0.96)),
+    url("capa.jpg") center top / cover no-repeat fixed,
+    var(--fundo);
 }
 
 main {
@@ -42,6 +46,8 @@ main {
   padding: 12px 14px 28px;
   flex: 1;
 }
+
+h2, h3 { letter-spacing: 0.04em; text-transform: uppercase; }
 
 /* ---------- topo ---------- */
 .topo {
@@ -56,19 +62,29 @@ main {
 }
 
 .marca { display: flex; align-items: center; gap: 12px; }
-.caveira { width: 46px; height: 46px; flex: none; }
+.logo-cla {
+  width: 58px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--borda-vermelha);
+  box-shadow: 0 0 18px rgba(224, 30, 38, 0.35);
+  flex: none;
+}
 
 .marca h1 {
   margin: 0;
-  font-size: 1.55rem;
-  letter-spacing: 0.14em;
-  font-weight: 800;
+  font-size: 1.6rem;
+  letter-spacing: 0.16em;
+  font-weight: 900;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
 }
-.marca h1 span { color: var(--vermelho); }
-.subtitulo { margin: 0; color: var(--texto-fraco); font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.marca h1 span { color: var(--vermelho-vivo); text-shadow: 0 0 14px rgba(255, 46, 53, 0.55); }
+.subtitulo { margin: 0; color: var(--texto-fraco); font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; }
+.subtitulo .oxide { color: var(--vermelho-vivo); font-weight: 800; }
 
 .btn-sair {
-  background: transparent;
+  background: rgba(10, 10, 11, 0.7);
   color: var(--texto-fraco);
   border: 1px solid var(--borda);
   border-radius: 999px;
@@ -79,15 +95,51 @@ main {
 }
 .btn-sair:active { color: var(--texto); border-color: var(--vermelho); }
 
+/* ---------- capa (hero) ---------- */
+.capa {
+  position: relative;
+  border-radius: var(--raio);
+  overflow: hidden;
+  border: 1px solid var(--borda-vermelha);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.65), 0 0 24px rgba(224, 30, 38, 0.18);
+  margin-bottom: 14px;
+}
+.capa img { display: block; width: 100%; height: auto; }
+.capa .capa-texto {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 34px 16px 12px;
+  background: linear-gradient(transparent, rgba(5, 5, 6, 0.92));
+  text-align: center;
+}
+.capa .capa-texto p { margin: 0; }
+.capa .slogan {
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.95rem;
+}
+.capa .slogan span { color: var(--vermelho-vivo); }
+.capa .oxide-tag {
+  color: var(--texto-fraco);
+  font-size: 0.75rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+
 /* ---------- cartões e painéis ---------- */
 .cartao {
   background: var(--superficie);
   border: 1px solid var(--borda);
+  border-top: 2px solid var(--borda-vermelha);
   border-radius: var(--raio);
   padding: 18px 16px;
   margin-bottom: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(3px);
 }
-.cartao h2 { margin: 0 0 12px; font-size: 1.15rem; }
+.cartao h2 { margin: 0 0 12px; font-size: 1.12rem; }
 .cartao.centro { text-align: center; }
 .cartao.aviso { border-color: var(--amarelo); }
 .icone-grande { font-size: 2.4rem; margin: 4px 0 8px; }
@@ -119,14 +171,16 @@ main {
   border-radius: 999px;
   padding: 12px 10px;
   font-size: 0.98rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.03em;
   cursor: pointer;
   min-height: 48px;
 }
 .aba.ativa {
-  background: var(--vermelho);
+  background: linear-gradient(180deg, var(--vermelho-vivo), var(--vermelho-escuro));
   border-color: var(--vermelho);
   color: #fff;
+  box-shadow: 0 4px 16px rgba(224, 30, 38, 0.4);
 }
 
 /* ---------- formulários ---------- */
@@ -138,9 +192,9 @@ label {
 }
 label:first-of-type { margin-top: 4px; }
 
-input {
+input, select {
   width: 100%;
-  background: var(--superficie-2);
+  background: #101012;
   border: 1px solid var(--borda);
   border-radius: 10px;
   color: var(--texto);
@@ -148,7 +202,8 @@ input {
   font-size: 1.05rem;
   min-height: 52px;
 }
-input:focus { outline: 2px solid var(--vermelho); border-color: var(--vermelho); }
+input:focus, select:focus { outline: 2px solid var(--vermelho); border-color: var(--vermelho); }
+.subtitulo-secao { margin: 18px 0 8px; font-size: 1rem; color: var(--texto); }
 
 .recursos-form {
   display: grid;
@@ -156,19 +211,25 @@ input:focus { outline: 2px solid var(--vermelho); border-color: var(--vermelho);
   gap: 10px;
 }
 .campo-recurso label { margin-top: 4px; text-align: center; }
-.campo-recurso input { text-align: center; font-size: 1.25rem; font-weight: 700; }
+.campo-recurso input { text-align: center; font-size: 1.25rem; font-weight: 800; }
 
 .btn {
   border: 0;
   border-radius: 10px;
   padding: 14px 18px;
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   cursor: pointer;
   min-height: 52px;
 }
 .btn-grande { width: 100%; margin-top: 18px; }
-.btn-primario { background: var(--vermelho); color: #fff; }
+.btn-primario {
+  background: linear-gradient(180deg, var(--vermelho-vivo), var(--vermelho-escuro));
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(224, 30, 38, 0.35);
+}
 .btn-primario:active { background: var(--vermelho-escuro); }
 .btn-secundario { background: var(--superficie-2); color: var(--texto); border: 1px solid var(--borda); }
 .btn[disabled] { opacity: 0.55; cursor: wait; }
@@ -176,8 +237,10 @@ input:focus { outline: 2px solid var(--vermelho); border-color: var(--vermelho);
 .btn-mini {
   min-height: 44px;
   padding: 9px 14px;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   border-radius: 8px;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .btn-aprovar { background: var(--verde); color: #06230f; }
 .btn-reprovar { background: transparent; color: #ff6b71; border: 1px solid #5a2226; }
@@ -187,6 +250,37 @@ input:focus { outline: 2px solid var(--vermelho); border-color: var(--vermelho);
 .msg-erro { color: #ff6b71; margin: 10px 0 0; min-height: 1.2em; font-size: 0.95rem; }
 .msg-ok { color: var(--verde); margin: 10px 0 0; min-height: 1.2em; font-size: 0.95rem; }
 
+/* Campo de senha com botão de mostrar/ocultar */
+.campo-senha { position: relative; }
+.campo-senha input { padding-right: 52px; }
+.btn-olho {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  font-size: 1.15rem;
+  cursor: pointer;
+  border-radius: 8px;
+  line-height: 1;
+}
+.btn-olho:active { background: rgba(255, 255, 255, 0.08); }
+
+.link-esqueci {
+  display: block;
+  margin: 12px auto 0;
+  border: none;
+  background: transparent;
+  color: var(--texto-fraco);
+  font-size: 0.95rem;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 10px;
+}
+
 /* ---------- progresso ---------- */
 .recurso-progresso { margin-bottom: 14px; }
 .recurso-progresso:last-child { margin-bottom: 0; }
@@ -194,25 +288,26 @@ input:focus { outline: 2px solid var(--vermelho); border-color: var(--vermelho);
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-weight: 600;
+  font-weight: 700;
   margin-bottom: 6px;
   flex-wrap: wrap;
 }
 .recurso-numeros { color: var(--texto-fraco); font-weight: 500; font-size: 0.92rem; }
 .barra {
   height: 14px;
-  background: var(--superficie-2);
+  background: #101012;
   border: 1px solid var(--borda);
   border-radius: 999px;
   overflow: hidden;
 }
 .barra-preenchida {
   height: 100%;
-  background: linear-gradient(90deg, var(--vermelho-escuro), var(--vermelho));
+  background: linear-gradient(90deg, var(--vermelho-escuro), var(--vermelho-vivo));
+  box-shadow: 0 0 12px rgba(255, 46, 53, 0.5);
   border-radius: 999px;
   transition: width 0.4s ease;
 }
-.barra-preenchida.completa { background: var(--verde); }
+.barra-preenchida.completa { background: var(--verde); box-shadow: 0 0 12px rgba(47, 191, 113, 0.5); }
 
 .status {
   display: inline-block;
@@ -248,7 +343,7 @@ th, td {
   font-size: 0.93rem;
   white-space: nowrap;
 }
-th { color: var(--texto-fraco); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
+th { color: #ff8a8f; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
 td .falta { color: #ff6b71; }
 td .ok { color: var(--verde); }
 
@@ -281,13 +376,13 @@ td .ok { color: var(--verde); }
   margin-bottom: 6px;
 }
 .resumo-numero {
-  background: var(--superficie-2);
+  background: #101012;
   border: 1px solid var(--borda);
   border-radius: 10px;
   padding: 12px 8px;
   text-align: center;
 }
-.resumo-numero .valor { font-size: 1.35rem; font-weight: 800; display: block; }
+.resumo-numero .valor { font-size: 1.4rem; font-weight: 900; display: block; color: #fff; }
 .resumo-numero .legenda { color: var(--texto-fraco); font-size: 0.8rem; }
 .resumo-membros { margin-top: 12px; color: var(--texto-fraco); }
 .resumo-membros strong { color: var(--texto); }
@@ -298,40 +393,11 @@ footer {
   font-size: 0.85rem;
   padding: 10px 16px 22px;
 }
+footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0.2em; }
 
 @media (max-width: 420px) {
   .recursos-form { grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
   .campo-recurso input { font-size: 1.1rem; padding: 12px 6px; }
   .marca h1 { font-size: 1.3rem; }
-}
-
-/* Campo de senha com botão de mostrar/ocultar */
-.campo-senha { position: relative; }
-.campo-senha input { padding-right: 52px; }
-.btn-olho {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
-  border: none;
-  background: transparent;
-  font-size: 1.15rem;
-  cursor: pointer;
-  border-radius: 8px;
-  line-height: 1;
-}
-.btn-olho:active { background: rgba(255, 255, 255, 0.08); }
-
-.link-esqueci {
-  display: block;
-  margin: 12px auto 0;
-  border: none;
-  background: transparent;
-  color: var(--texto-fraco);
-  font-size: 0.95rem;
-  text-decoration: underline;
-  cursor: pointer;
-  padding: 10px;
+  .logo-cla { width: 48px; height: 48px; }
 }
