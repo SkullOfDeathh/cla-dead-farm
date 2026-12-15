@@ -406,6 +406,7 @@ async function carregarTudo() {
     if (!estado.perfil.approved) {
       el("pendente-nome").textContent = estado.perfil.display_name;
       mostrarTela("tela-pendente");
+      iniciarAoVivo();
       return;
     }
 
@@ -438,6 +439,7 @@ async function carregarTudo() {
 
     montarAbas(admin);
     renderizarTudo(admin);
+    iniciarAoVivo();
     if (abaAtiva === "painel-semanas") {
       await carregarSemanaAnterior(estado.semanaAnterior?.offset ?? 1, admin);
     }
@@ -1349,6 +1351,120 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   await copiarTexto(texto, "ok-copiar", "Cobrança copiada! É só colar no WhatsApp. ✅");
 });
 
+// ---------- aviso ao vivo (tempo real) ----------
+// O site escuta mudanças no banco: entrega nova, cadastro novo,
+// aprovação etc. aparecem na hora, sem recarregar a página.
+
+let canalAoVivo = null;
+let timerAoVivo = null;
+let timerAviso = null;
+
+function mostrarAviso(texto, painel) {
+  const aviso = el("aviso-ao-vivo");
+  aviso.textContent = texto;
+  aviso.classList.remove("oculto");
+  if (navigator.vibrate) navigator.vibrate(80);
+  clearTimeout(timerAviso);
+  timerAviso = setTimeout(() => aviso.classList.add("oculto"), 7000);
+  aviso.onclick = () => {
+    aviso.classList.add("oculto");
+    if (painel && el(painel)) {
+      mostrarPainel(painel);
+      fecharMenu();
+      window.scrollTo(0, 0);
+    }
+  };
+}
+
+function statusLocalEntrega(id) {
+  const lista = [...(estado.todasEntregas || []), ...(estado.minhasEntregas || [])];
+  const achada = lista.find(e => e.id === id);
+  return achada ? statusEntrega(achada) : null;
+}
+
+function eventoAoVivo(tabela, payload) {
+  const admin = estado.perfil?.role === "admin";
+  const novo = payload.new || {};
+  if (tabela === "deliveries") {
+    if (payload.eventType === "INSERT" && admin && novo.user_id !== estado.usuario.id) {
+      mostrarAviso("🔔 Nova entrega aguardando confirmação", "painel-aprovar");
+    }
+    if (payload.eventType === "UPDATE") {
+      const antes = statusLocalEntrega(novo.id);
+      if (!admin && novo.user_id === estado.usuario.id) {
+        if (antes !== "aprovada" && novo.status === "aprovada") mostrarAviso("✅ Sua entrega foi aprovada!", "painel-historico");
+        else if (antes !== "rejeitada" && novo.status === "rejeitada") mostrarAviso("❌ Sua entrega foi rejeitada. Fala com o Comando.", "painel-historico");
+      }
+      if (admin && novo.user_id !== estado.usuario.id && novo.status === "pendente" && antes && antes !== "pendente") {
+        mostrarAviso("🔔 Uma entrega foi editada e aguarda confirmação", "painel-aprovar");
+      }
+    }
+  }
+  if (tabela === "profiles") {
+    if (payload.eventType === "INSERT" && admin) {
+      mostrarAviso("🔔 Novo cadastro aguardando aprovação", "painel-aprovacoes");
+    }
+    if (payload.eventType === "UPDATE" && !admin && novo.id === estado.usuario.id && !estado.perfil?.approved && novo.approved) {
+      mostrarAviso("✅ Seu acesso foi aprovado! Bem-vindo ao clã 💀", "painel-registrar");
+    }
+  }
+  clearTimeout(timerAoVivo);
+  timerAoVivo = setTimeout(atualizarAoVivo, 700);
+}
+
+async function atualizarAoVivo() {
+  if (!sb || !estado.usuario) return;
+  try {
+    const perfil = await carregarPerfil();
+    const estavaPendente = !estado.perfil?.approved;
+    estado.perfil = perfil;
+    if (!perfil.approved) return;
+    if (estavaPendente) { await carregarTudo(); return; }
+    const admin = perfil.role === "admin";
+    const semana = semanaAtual();
+    estado.metas = await carregarMetas(semana);
+    const { data: lideres } = await sb.from("lideres").select("*").order("nome", { ascending: true });
+    if (lideres) estado.lideres = lideres;
+    if (admin) {
+      const { data: perfis } = await sb.from("profiles").select("*").order("display_name", { ascending: true });
+      if (perfis) estado.todosPerfis = perfis;
+      estado.todasEntregas = await carregarEntregas(semana, true);
+      estado.minhasEntregas = estado.todasEntregas.filter(e => e.user_id === estado.usuario.id);
+    } else {
+      estado.minhasEntregas = await carregarEntregas(semana, false);
+    }
+    const { data: ranking, error: erroRanking } = await sb.rpc("ranking_semana", {
+      inicio: semana.inicioISO, fim: semana.fimISO
+    });
+    if (!erroRanking) estado.ranking = ranking || [];
+    // Editando uma entrega: não redesenha pra não atrapalhar; só a bolinha.
+    if (!estado.editandoId) {
+      const rolagem = window.scrollY;
+      renderizarTudo(admin);
+      window.scrollTo(0, rolagem);
+    }
+    atualizarBadge(admin);
+  } catch (erro) {
+    console.error(erro);
+  }
+}
+
+function iniciarAoVivo() {
+  if (!sb || canalAoVivo) return;
+  canalAoVivo = sb
+    .channel("cla-dead-ao-vivo")
+    .on("postgres_changes", { event: "*", schema: "public", table: "deliveries" }, (p) => eventoAoVivo("deliveries", p))
+    .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (p) => eventoAoVivo("profiles", p))
+    .subscribe();
+}
+
+function pararAoVivo() {
+  if (canalAoVivo) {
+    sb.removeChannel(canalAoVivo);
+    canalAoVivo = null;
+  }
+}
+
 // ---------- início ----------
 
 (async function iniciar() {
@@ -1367,6 +1483,7 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
     }
     if (!estado.usuario) {
       estado.perfil = null;
+      pararAoVivo();
       mostrarTela("tela-auth");
       return;
     }
