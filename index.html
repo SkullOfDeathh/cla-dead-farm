@@ -52,6 +52,29 @@
         </div>
         <button class="btn btn-primario btn-grande" type="submit">Entrar</button>
         <p class="msg-erro" id="erro-login" role="alert"></p>
+        <button class="link-esqueci" id="btn-esqueci" type="button">Esqueci minha senha</button>
+      </form>
+
+      <form id="form-recuperar" class="oculto" novalidate>
+        <p class="dica">Digite seu e-mail e enviamos um link pra você criar uma senha nova.</p>
+        <label for="rec-email">E-mail</label>
+        <input id="rec-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
+        <button class="btn btn-primario btn-grande" type="submit">Enviar link de recuperação</button>
+        <p class="msg-erro" id="erro-recuperar" role="alert"></p>
+        <p class="msg-ok" id="ok-recuperar" role="status"></p>
+        <button class="link-esqueci" id="btn-voltar-login" type="button">Voltar pra tela de entrar</button>
+      </form>
+
+      <form id="form-nova-senha" class="oculto" novalidate>
+        <p class="dica">Crie sua senha nova (mínimo 6 caracteres).</p>
+        <label for="nova-senha">Nova senha</label>
+        <div class="campo-senha">
+          <input id="nova-senha" type="password" autocomplete="new-password" placeholder="Nova senha" minlength="6" required>
+          <button class="btn-olho" type="button" data-alvo="nova-senha" aria-label="Mostrar senha">👁️</button>
+        </div>
+        <button class="btn btn-primario btn-grande" type="submit">Salvar nova senha</button>
+        <p class="msg-erro" id="erro-nova-senha" role="alert"></p>
+        <p class="msg-ok" id="ok-nova-senha" role="status"></p>
       </form>
 
       <form id="form-cadastro" class="oculto" novalidate>

@@ -172,9 +172,52 @@ el("aba-cadastro").addEventListener("click", () => trocarAbaAuth(false));
 function trocarAbaAuth(login) {
   el("aba-login").classList.toggle("ativa", login);
   el("aba-cadastro").classList.toggle("ativa", !login);
-  el("form-login").classList.toggle("oculto", !login);
-  el("form-cadastro").classList.toggle("oculto", login);
+  mostrarFormAuth(login ? "login" : "cadastro");
 }
+
+function mostrarFormAuth(qual) {
+  el("form-login").classList.toggle("oculto", qual !== "login");
+  el("form-cadastro").classList.toggle("oculto", qual !== "cadastro");
+  el("form-recuperar").classList.toggle("oculto", qual !== "recuperar");
+  el("form-nova-senha").classList.toggle("oculto", qual !== "nova-senha");
+}
+
+// ---------- recuperar senha ----------
+
+el("btn-esqueci").addEventListener("click", () => {
+  el("rec-email").value = el("login-email").value.trim();
+  mostrarFormAuth("recuperar");
+});
+
+el("btn-voltar-login").addEventListener("click", () => mostrarFormAuth("login"));
+
+el("form-recuperar").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!sb) return;
+  el("erro-recuperar").textContent = "";
+  el("ok-recuperar").textContent = "";
+  const email = el("rec-email").value.trim();
+  if (!email) { el("erro-recuperar").textContent = "Digite seu e-mail."; return; }
+  const { error } = await sb.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin + window.location.pathname
+  });
+  if (error) { el("erro-recuperar").textContent = mensagemErroAuth(error); return; }
+  el("ok-recuperar").textContent = "Link enviado! Abra seu e-mail, toque no link e crie a senha nova. (Se não achar, veja o spam.)";
+});
+
+el("form-nova-senha").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!sb) return;
+  el("erro-nova-senha").textContent = "";
+  el("ok-nova-senha").textContent = "";
+  const senha = el("nova-senha").value;
+  if (senha.length < 6) { el("erro-nova-senha").textContent = "A senha precisa ter pelo menos 6 caracteres."; return; }
+  const { error } = await sb.auth.updateUser({ password: senha });
+  if (error) { el("erro-nova-senha").textContent = mensagemErroAuth(error); return; }
+  el("ok-nova-senha").textContent = "Senha alterada! Entrando…";
+  history.replaceState(null, "", window.location.pathname);
+  await carregarTudo();
+});
 
 // Mostrar/ocultar senha (botão de olho)
 document.querySelectorAll(".btn-olho").forEach((btn) => {
@@ -647,8 +690,14 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
     mostrarTela("tela-auth");
     return;
   }
-  sb.auth.onAuthStateChange(async (_evento, sessao) => {
+  sb.auth.onAuthStateChange(async (evento, sessao) => {
     estado.usuario = sessao?.user ?? null;
+    if (evento === "PASSWORD_RECOVERY") {
+      // Veio pelo link do e-mail: mostra o formulário de nova senha.
+      mostrarTela("tela-auth");
+      mostrarFormAuth("nova-senha");
+      return;
+    }
     if (!estado.usuario) {
       estado.perfil = null;
       mostrarTela("tela-auth");

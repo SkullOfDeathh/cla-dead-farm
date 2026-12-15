@@ -323,3 +323,15 @@ footer {
   line-height: 1;
 }
 .btn-olho:active { background: rgba(255, 255, 255, 0.08); }
+
+.link-esqueci {
+  display: block;
+  margin: 12px auto 0;
+  border: none;
+  background: transparent;
+  color: var(--texto-fraco);
+  font-size: 0.95rem;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 10px;
+}
