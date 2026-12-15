@@ -52,7 +52,12 @@ const estado = {
   minhasEntregas: [],   // entregas do usuário na semana
   todosPerfis: [],      // admin: todos os perfis
   todasEntregas: [],    // admin: entregas da semana de todos
-  lideres: []           // nicks dos líderes que recebem entregas
+  lideres: [],          // nicks dos líderes que recebem entregas
+  ranking: [],          // totais aprovados por membro (função ranking_semana)
+  abasAtuais: [],       // abas montadas (pra mostrarPainel achar o rótulo)
+  editandoId: null,     // id da entrega em edição, ou null
+  origemEdicao: "painel-historico",
+  semanaAnterior: null  // { offset, metas, entregas } da semana escolhida
 };
 
 // ---------- utilidades de data/semana ----------
@@ -425,8 +430,17 @@ async function carregarTudo() {
       estado.minhasEntregas = await carregarEntregas(semana, false);
     }
 
+    // Ranking: totais aprovados de todos (sem expor entregas individuais)
+    const { data: ranking, error: erroRanking } = await sb.rpc("ranking_semana", {
+      inicio: semana.inicioISO, fim: semana.fimISO
+    });
+    estado.ranking = erroRanking ? [] : (ranking || []);
+
     montarAbas(admin);
     renderizarTudo(admin);
+    if (abaAtiva === "painel-semanas") {
+      await carregarSemanaAnterior(estado.semanaAnterior?.offset ?? 1, admin);
+    }
     mostrarTela("tela-app");
     // Salvar uma opção não joga a pessoa pro topo da página.
     if (jaEstavaNoApp) window.scrollTo(0, rolagemAnterior);
@@ -441,7 +455,9 @@ async function carregarTudo() {
 function montarAbas(admin) {
   const abas = [
     { id: "painel-registrar", rotulo: "Registrar", icone: "📝", grupo: "Farm" },
-    { id: "painel-historico", rotulo: "Meu histórico", icone: "🗂️", grupo: "Farm" }
+    { id: "painel-historico", rotulo: "Meu histórico", icone: "🗂️", grupo: "Farm" },
+    { id: "painel-ranking", rotulo: "Ranking", icone: "🏆", grupo: "Farm" },
+    { id: "painel-semanas", rotulo: "Semanas anteriores", icone: "📅", grupo: "Farm" }
   ];
   if (admin) {
     const pendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
@@ -477,22 +493,48 @@ function montarAbas(admin) {
     btn.type = "button";
     btn.className = "menu-item" + (aba.id === abaInicial ? " ativa" : "");
     btn.textContent = `${aba.icone} ${aba.rotulo}`;
-    btn.addEventListener("click", () => {
-      lembrarAba(aba.id);
-      nav.querySelectorAll(".menu-item").forEach(b => b.classList.remove("ativa"));
-      btn.classList.add("ativa");
-      document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
-      el(aba.id).classList.remove("oculto");
-      el("secao-atual").textContent = `${aba.icone} ${aba.rotulo}`;
+    btn.addEventListener("click", async () => {
+      mostrarPainel(aba.id);
       fecharMenu();
       window.scrollTo(0, 0);
+      if (aba.id === "painel-semanas" && !estado.semanaAnterior) {
+        await carregarSemanaAnterior(1, admin);
+      }
     });
     nav.appendChild(btn);
   });
+  estado.abasAtuais = abas;
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   el(abaInicial).classList.remove("oculto");
   const abaAtual = abas.find(a => a.id === abaInicial);
   el("secao-atual").textContent = abaAtual ? `${abaAtual.icone} ${abaAtual.rotulo}` : "";
+  atualizarBadge(admin);
+}
+
+// Mostra um painel e marca a aba correspondente no menu.
+function mostrarPainel(id) {
+  lembrarAba(id);
+  document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
+  el(id).classList.remove("oculto");
+  const itens = el("abas-app").querySelectorAll(".menu-item");
+  estado.abasAtuais.forEach((aba, i) => {
+    if (itens[i]) itens[i].classList.toggle("ativa", aba.id === id);
+  });
+  const aba = estado.abasAtuais.find(a => a.id === id);
+  el("secao-atual").textContent = aba ? `${aba.icone} ${aba.rotulo}` : "";
+}
+
+// Bolinha no ☰ com o total de pendências do Comando
+// (entregas aguardando confirmação + cadastros aguardando aprovação).
+function atualizarBadge(admin) {
+  const badge = el("menu-badge");
+  if (!admin) { badge.classList.add("oculto"); return; }
+  const entregasPendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
+  const cadastrosPendentes = estado.todosPerfis.filter(p => !p.approved).length;
+  const total = entregasPendentes + cadastrosPendentes;
+  badge.textContent = total > 99 ? "99+" : String(total);
+  badge.classList.toggle("oculto", total === 0);
+  el("btn-menu").setAttribute("aria-label", total ? `Abrir menu (${total} pendência(s))` : "Abrir menu");
 }
 
 // ---------- menu lateral (☰) ----------
@@ -547,10 +589,14 @@ function renderizarTudo(admin) {
             <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
           </div>
           <div class="acoes">
+            <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
             <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
           </div>
         </li>`).join("")}</ul>`
     : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda.</p>`;
+
+  renderizarRanking();
+  montarSeletorSemanas();
 
   if (!admin) return;
 
@@ -707,10 +753,174 @@ function renderizarTudo(admin) {
             <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
           </div>
           <div class="acoes">
+            <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
             <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
           </div>
         </li>`).join("")}</ul>`
     : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda.</p>`;
+}
+
+// ---------- ranking da semana ----------
+
+function renderizarRanking() {
+  const caixa = el("ranking-semana");
+  if (!estado.ranking.length) {
+    caixa.innerHTML = `<p class="vazio">Ranking indisponível no momento. Tente recarregar a página.</p>`;
+    return;
+  }
+  const linhas = estado.ranking.map(r => {
+    const total = {
+      gasolina: Number(r.gasolina) || 0,
+      sulfur: Number(r.sulfur) || 0,
+      madeira: Number(r.madeira) || 0
+    };
+    const soma = total.gasolina + total.sulfur + total.madeira;
+    const prog = progressoDe(total, estado.metas);
+    return { ...r, total, soma, prog };
+  }).sort((a, b) =>
+    (estado.metas ? b.prog.pct - a.prog.pct : 0) ||
+    b.soma - a.soma ||
+    a.display_name.localeCompare(b.display_name)
+  );
+
+  const medalhas = ["🥇", "🥈", "🥉"];
+  const podio = linhas.slice(0, 3);
+  const resto = linhas.slice(3);
+
+  const itemHtml = (l, posicao) => `
+    <li class="${l.user_id === estado.usuario.id ? "ranking-voce" : ""}">
+      <div>
+        <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.cargo ? seloCargo(l.cargo) : ""}${l.user_id === estado.usuario.id ? ` <span class="status status-completo">Você</span>` : ""}<br>
+        <span class="valores">⛽ ${l.total.gasolina} · 🧪 ${l.total.sulfur} · 🪵 ${l.total.madeira}</span>
+      </div>
+      <div class="ranking-pct">
+        ${estado.metas ? `<span class="pct">${l.prog.pct}%</span><br><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.soma}</span>`}
+      </div>
+    </li>`;
+
+  caixa.innerHTML = `
+    ${estado.metas ? "" : `<p class="dica">Sem meta definida nesta semana — o ranking é pelo total entregue.</p>`}
+    <ul class="lista ranking-lista">
+      ${podio.map((l, i) => itemHtml(l, i)).join("")}
+      ${resto.map((l, i) => itemHtml(l, i + 3)).join("")}
+    </ul>`;
+}
+
+// ---------- semanas anteriores ----------
+
+function semanaComDeslocamento(desloc) {
+  const seg = segundaDaSemana(new Date());
+  seg.setDate(seg.getDate() - desloc * 7);
+  const prox = new Date(seg);
+  prox.setDate(prox.getDate() + 7);
+  const dom = new Date(seg);
+  dom.setDate(dom.getDate() + 6);
+  return {
+    inicioData: dataISO(seg),
+    inicioISO: seg.toISOString(),
+    fimISO: prox.toISOString(),
+    texto: `${seg.toLocaleDateString("pt-BR")} a ${dom.toLocaleDateString("pt-BR")}`
+  };
+}
+
+function montarSeletorSemanas() {
+  const seletor = el("semana-anterior-select");
+  const atual = estado.semanaAnterior?.offset ?? 1;
+  seletor.innerHTML = Array.from({ length: 8 }, (_, i) => i + 1).map(desloc => {
+    const s = semanaComDeslocamento(desloc);
+    return `<option value="${desloc}"${desloc === atual ? " selected" : ""}>${desloc === 1 ? "Semana passada" : `${desloc} semanas atrás`} (${s.texto})</option>`;
+  }).join("");
+}
+
+async function carregarSemanaAnterior(desloc, admin) {
+  const caixa = el("semana-anterior-conteudo");
+  caixa.innerHTML = `<p class="vazio">Carregando…</p>`;
+  try {
+    const semana = semanaComDeslocamento(desloc);
+    const metas = await carregarMetas(semana);
+    let consulta = sb.from("deliveries").select("*")
+      .gte("created_at", semana.inicioISO)
+      .lt("created_at", semana.fimISO)
+      .order("created_at", { ascending: false });
+    if (!admin) consulta = consulta.eq("user_id", estado.usuario.id);
+    const { data, error } = await consulta;
+    if (error) throw error;
+    estado.semanaAnterior = { offset: desloc, metas, entregas: data || [], texto: semana.texto };
+    renderizarSemanaAnterior(admin);
+  } catch (erro) {
+    console.error(erro);
+    caixa.innerHTML = `<p class="vazio">Não consegui carregar essa semana. Tente de novo.</p>`;
+  }
+}
+
+function renderizarSemanaAnterior(admin) {
+  const caixa = el("semana-anterior-conteudo");
+  const dados = estado.semanaAnterior;
+  if (!dados) { caixa.innerHTML = ""; return; }
+  const { metas, entregas } = dados;
+
+  if (!admin) {
+    const meuTotal = somarEntregas(entregas);
+    caixa.innerHTML = `
+      <h3 class="subtitulo-secao">Meu farm (${dados.texto})</h3>
+      ${htmlProgresso(meuTotal, metas)}
+      <h3 class="subtitulo-secao">Minhas entregas</h3>
+      ${entregas.length ? `<ul class="lista">${entregas.map(e => `
+        <li><div>
+          <span class="valores">⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+          <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
+        </div></li>`).join("")}</ul>`
+      : `<p class="vazio">Nenhuma entrega sua nessa semana.</p>`}`;
+    return;
+  }
+
+  const aprovados = estado.todosPerfis.filter(p => p.approved);
+  const porMembro = new Map(aprovados.map(p => [p.id, []]));
+  for (const e of entregas) {
+    if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
+  }
+  const totalCla = somarEntregas(entregas);
+  const nomePorId = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
+
+  caixa.innerHTML = `
+    <h3 class="subtitulo-secao">Resumo do clã (${dados.texto})</h3>
+    <div class="resumo-numeros">
+      ${RECURSOS.map(r => `
+        <div class="resumo-numero">
+          <span class="valor">${totalCla[r.chave]}</span>
+          <span class="legenda">${r.emoji} ${r.rotulo} entregue</span>
+        </div>`).join("")}
+    </div>
+    ${metas ? `<p class="dica">Meta daquela semana: ⛽ ${metas.gasolina} · 🧪 ${metas.sulfur} · 🪵 ${metas.madeira} por membro.</p>` : `<p class="dica">Naquela semana não havia meta definida.</p>`}
+    <div class="tabela-wrap"><table>
+      <thead><tr><th>Membro</th><th>⛽ Gasolina</th><th>🧪 Sulfur</th><th>🪵 Madeira</th><th>Progresso</th><th>Status</th></tr></thead>
+      <tbody>
+        ${aprovados.map(p => {
+          const total = somarEntregas(porMembro.get(p.id) || []);
+          const prog = progressoDe(total, metas);
+          return `<tr>
+            <td><strong>${escapar(p.display_name)}</strong>${p.cargo ? `<br><span class="quando">${escapar(p.cargo)}</span>` : ""}</td>
+            ${RECURSOS.map(r => {
+              const meta = metas ? metas[r.chave] || 0 : null;
+              const feito = total[r.chave] || 0;
+              if (meta === null) return `<td>${feito}</td>`;
+              const falta = Math.max(meta - feito, 0);
+              return `<td>${feito}/${meta} ${falta > 0 ? `<span class="falta">(falta ${falta})</span>` : `<span class="ok">✓</span>`}</td>`;
+            }).join("")}
+            <td>${metas ? prog.pct + "%" : "—"}</td>
+            <td><span class="status status-${prog.status}">${prog.rotuloStatus}</span></td>
+          </tr>`;
+        }).join("")}
+      </tbody>
+    </table></div>
+    <h3 class="subtitulo-secao">Entregas daquela semana</h3>
+    ${entregas.length ? `<ul class="lista">${entregas.map(e => `
+      <li><div>
+        <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
+        <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+        <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
+      </div></li>`).join("")}</ul>`
+    : `<p class="vazio">Nenhuma entrega registrada nessa semana.</p>`}`;
 }
 
 // ---------- ações ----------
@@ -737,20 +947,88 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   }
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
-  const { error } = await sb.from("deliveries").insert({
-    user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo
-  });
+  let error;
+  if (estado.editandoId) {
+    ({ error } = await sb.from("deliveries")
+      .update({ gasolina, sulfur, madeira, lider, cargo })
+      .eq("id", estado.editandoId));
+  } else {
+    ({ error } = await sb.from("deliveries").insert({
+      user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo
+    }));
+  }
   btn.disabled = false;
   if (error) {
-    el("erro-entrega").textContent = "Não consegui registrar. Tente de novo.";
+    el("erro-entrega").textContent = estado.editandoId
+      ? "Não consegui salvar as alterações. Tente de novo."
+      : "Não consegui registrar. Tente de novo.";
     console.error(error);
     return;
   }
+  const eraEdicao = Boolean(estado.editandoId);
+  const origem = estado.origemEdicao;
+  const admin = estado.perfil?.role === "admin";
+  sairModoEdicao();
   el("ent-gasolina").value = 0;
   el("ent-sulfur").value = 0;
   el("ent-madeira").value = 0;
   await carregarTudo();
-  el("ok-entrega").textContent = `Entrega registrada para ${lider}! ⏳ Ela conta pra meta assim que o Comando confirmar a entrega.`;
+  if (eraEdicao) {
+    mostrarPainel(origem);
+    el("ok-entrega").textContent = admin
+      ? "Alterações salvas! ✅"
+      : "Alterações salvas! ⏳ A entrega voltou pra confirmação do Comando.";
+  } else {
+    el("ok-entrega").textContent = `Entrega registrada para ${lider}! ⏳ Ela conta pra meta assim que o Comando confirmar a entrega.`;
+  }
+});
+
+// ---------- editar entrega ----------
+
+function sairModoEdicao() {
+  estado.editandoId = null;
+  el("btn-enviar-entrega").textContent = "Enviar entrega";
+  el("btn-cancelar-edicao").classList.add("oculto");
+  el("editando-aviso").classList.add("oculto");
+  el("editando-aviso").textContent = "";
+}
+
+function entrarModoEdicao(entrega, origem) {
+  estado.editandoId = entrega.id;
+  estado.origemEdicao = origem;
+  el("ent-gasolina").value = entrega.gasolina || 0;
+  el("ent-sulfur").value = entrega.sulfur || 0;
+  el("ent-madeira").value = entrega.madeira || 0;
+  const seletor = el("ent-lider");
+  if (entrega.lider && ![...seletor.options].some(o => o.value === entrega.lider)) {
+    const opcao = document.createElement("option");
+    opcao.value = entrega.lider;
+    opcao.textContent = entrega.cargo ? `${entrega.lider} — ${entrega.cargo}` : entrega.lider;
+    opcao.dataset.cargo = entrega.cargo || "COMANDO";
+    seletor.appendChild(opcao);
+  }
+  seletor.value = entrega.lider || "";
+  const admin = estado.perfil?.role === "admin";
+  el("editando-aviso").textContent = admin
+    ? `✏️ Editando a entrega de ${formatarDataHora(entrega.created_at)}.`
+    : `✏️ Editando a entrega de ${formatarDataHora(entrega.created_at)}. Ao salvar, ela volta pra confirmação do Comando.`;
+  el("editando-aviso").classList.remove("oculto");
+  el("btn-enviar-entrega").textContent = "Salvar alterações";
+  el("btn-cancelar-edicao").classList.remove("oculto");
+  el("erro-entrega").textContent = "";
+  el("ok-entrega").textContent = "";
+  mostrarPainel("painel-registrar");
+  window.scrollTo(0, 0);
+}
+
+el("btn-cancelar-edicao").addEventListener("click", () => {
+  const origem = estado.origemEdicao;
+  sairModoEdicao();
+  el("ent-gasolina").value = 0;
+  el("ent-sulfur").value = 0;
+  el("ent-madeira").value = 0;
+  el("erro-entrega").textContent = "";
+  mostrarPainel(origem);
 });
 
 el("form-lider").addEventListener("submit", async (ev) => {
@@ -814,6 +1092,10 @@ document.addEventListener("change", async (ev) => {
     guardar("claDeadComando", sel.value);
     return;
   }
+  if (sel.id === "semana-anterior-select") {
+    await carregarSemanaAnterior(Number.parseInt(sel.value, 10) || 1, estado.perfil?.role === "admin");
+    return;
+  }
   if (sel.dataset.cargoLider) {
     const id = sel.dataset.cargoLider;
     const novo = sel.value;
@@ -853,7 +1135,7 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider]");
   if (!alvo) return;
 
   if (alvo.dataset.aprovar) {
@@ -880,6 +1162,15 @@ document.addEventListener("click", async (ev) => {
       .update({ approved: false }).eq("id", alvo.dataset.removerAcesso);
     if (error) { alert("Não consegui remover. Tente de novo."); alvo.disabled = false; return; }
     await carregarTudo();
+  }
+
+  if (alvo.dataset.editarEntrega) {
+    const todas = estado.perfil?.role === "admin" ? estado.todasEntregas : estado.minhasEntregas;
+    const entrega = todas.find(e => String(e.id) === alvo.dataset.editarEntrega);
+    if (!entrega) return;
+    const origem = alvo.closest("#painel-historico-geral") ? "painel-historico-geral" : "painel-historico";
+    entrarModoEdicao(entrega, origem);
+    return;
   }
 
   if (alvo.dataset.excluirEntrega) {
@@ -917,6 +1208,20 @@ document.addEventListener("click", async (ev) => {
     await carregarTudo();
   }
 });
+
+async function copiarTexto(texto, idOk, mensagem) {
+  try {
+    await navigator.clipboard.writeText(texto);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = texto;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  el(idOk).textContent = mensagem;
+}
 
 // Copiar resumo pro Discord
 el("btn-copiar-resumo").addEventListener("click", async () => {
@@ -975,18 +1280,52 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   if (devendo.length) texto += `**Ainda devendo:**\n${devendo.join("\n")}\n`;
   if (!aprovados.length) texto += "Nenhum membro aprovado ainda.\n";
 
-  try {
-    await navigator.clipboard.writeText(texto);
-    el("ok-copiar").textContent = "Resumo copiado! É só colar no Discord. ✅";
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = texto;
-    document.body.appendChild(area);
-    area.select();
-    document.execCommand("copy");
-    area.remove();
-    el("ok-copiar").textContent = "Resumo copiado! É só colar no Discord. ✅";
+  await copiarTexto(texto, "ok-copiar", "Resumo copiado! É só colar no Discord. ✅");
+});
+
+// Copiar cobrança pro WhatsApp
+el("btn-copiar-cobranca").addEventListener("click", async () => {
+  const semana = semanaAtual();
+  const aprovados = estado.todosPerfis.filter(p => p.approved);
+  const porMembro = new Map(aprovados.map(p => [p.id, []]));
+  for (const e of estado.todasEntregas) {
+    if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
   }
+  const diaSemana = (new Date().getDay() + 6) % 7; // 0 = segunda
+  const diasRestantes = 6 - diaSemana;
+  const prazo = diasRestantes === 0
+    ? "⏰ *A semana fecha HOJE (domingo)!*"
+    : `⏰ A semana fecha domingo — faltam ${diasRestantes} dia(s).`;
+
+  let texto = `💀 *CLÃ DEAD — FARM DA SEMANA* (${semana.texto})\n${prazo}\n`;
+  if (estado.metas) {
+    texto += `🎯 Meta: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira}\n`;
+  }
+  const emDia = [];
+  const devendo = [];
+  for (const p of aprovados) {
+    const total = somarEntregas(porMembro.get(p.id) || []);
+    const prog = progressoDe(total, estado.metas);
+    const nomeComCargo = p.cargo ? `${p.display_name} (${p.cargo})` : p.display_name;
+    if (prog.status === "completo") {
+      emDia.push(`✅ ${nomeComCargo}`);
+    } else if (estado.metas) {
+      const faltas = RECURSOS
+        .map(r => ({ r, falta: Math.max((estado.metas[r.chave] || 0) - (total[r.chave] || 0), 0) }))
+        .filter(x => x.falta > 0)
+        .map(x => `${x.r.emoji} ${x.falta}`)
+        .join(" · ");
+      devendo.push(`⚠️ ${nomeComCargo} — falta ${faltas}`);
+    } else {
+      devendo.push(`• ${nomeComCargo} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
+    }
+  }
+  if (emDia.length) texto += `\n*Em dia:*\n${emDia.join("\n")}\n`;
+  if (devendo.length) texto += `\n*Devendo farm:*\n${devendo.join("\n")}\n`;
+  if (!aprovados.length) texto += "\nNenhum membro aprovado ainda.\n";
+  texto += `\nBora farmar, tropa! 💀 Registra a entrega no site: https://cla-dead-farm.vercel.app`;
+
+  await copiarTexto(texto, "ok-copiar", "Cobrança copiada! É só colar no WhatsApp. ✅");
 });
 
 // ---------- início ----------

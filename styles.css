@@ -517,3 +517,31 @@ footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0
   font-size: 0.95rem;
   color: #ff8a8f;
 }
+
+.btn-menu { position: relative; }
+.menu-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--vermelho-vivo);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 900;
+  line-height: 22px;
+  text-align: center;
+  box-shadow: 0 0 10px rgba(255, 46, 53, 0.65);
+  border: 2px solid #101012;
+}
+
+.ranking-lista .ranking-pct { text-align: right; flex: none; }
+.ranking-lista .ranking-pct .pct { font-size: 1.25rem; font-weight: 900; }
+.ranking-lista li.ranking-voce {
+  background: rgba(224, 30, 38, 0.12);
+  border-radius: 10px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
