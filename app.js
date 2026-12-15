@@ -31,11 +31,18 @@ const sb = configurado
 
 // Aba aberta no momento: é lembrada pra salvar opções sem voltar
 // pra aba inicial (Registrar) a cada salvamento/recarregamento.
-let abaAtiva = sessionStorage.getItem("claDeadAba") || "painel-registrar";
+function lerGuardado(chave) {
+  try { return sessionStorage.getItem(chave) || ""; } catch { return ""; }
+}
+function guardar(chave, valor) {
+  try { sessionStorage.setItem(chave, valor); } catch { /* sem storage, segue só na memória */ }
+}
+
+let abaAtiva = lerGuardado("claDeadAba") || "painel-registrar";
 
 function lembrarAba(id) {
   abaAtiva = id;
-  try { sessionStorage.setItem("claDeadAba", id); } catch { /* sem storage, segue só na memória */ }
+  guardar("claDeadAba", id);
 }
 
 const estado = {
@@ -197,6 +204,8 @@ function mostrarTela(id) {
   for (const t of telas) el(t).classList.toggle("oculto", t !== id);
   el("carregando").classList.add("oculto");
   el("btn-sair").classList.toggle("oculto", id === "tela-auth");
+  el("btn-menu").classList.toggle("oculto", id !== "tela-app");
+  fecharMenu();
 }
 
 function mensagemErroAuth(erro) {
@@ -431,42 +440,81 @@ async function carregarTudo() {
 
 function montarAbas(admin) {
   const abas = [
-    { id: "painel-registrar", rotulo: "Registrar" },
-    { id: "painel-historico", rotulo: "Meu histórico" }
+    { id: "painel-registrar", rotulo: "Registrar", icone: "📝", grupo: "Farm" },
+    { id: "painel-historico", rotulo: "Meu histórico", icone: "🗂️", grupo: "Farm" }
   ];
   if (admin) {
     const pendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
     abas.push(
-      { id: "painel-resumo", rotulo: "Resumo do clã" },
-      { id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas" },
-      { id: "painel-aprovacoes", rotulo: "Aprovações" },
-      { id: "painel-metas", rotulo: "Metas" },
-      { id: "painel-lideres", rotulo: "Comando" },
-      { id: "painel-historico-geral", rotulo: "Entregas da semana" }
+      { id: "painel-resumo", rotulo: "Resumo do clã", icone: "💀", grupo: "Comando" },
+      { id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas", icone: "✅", grupo: "Comando" },
+      { id: "painel-aprovacoes", rotulo: "Aprovações", icone: "👥", grupo: "Comando" },
+      { id: "painel-metas", rotulo: "Metas", icone: "🎯", grupo: "Comando" },
+      { id: "painel-lideres", rotulo: "Comando", icone: "👑", grupo: "Comando" },
+      { id: "painel-historico-geral", rotulo: "Entregas da semana", icone: "📦", grupo: "Comando" }
     );
   }
   const nav = el("abas-app");
   nav.innerHTML = "";
   // Reabre na aba onde a pessoa estava (não volta pra inicial ao salvar).
-  const abaInicial = abas.some(a => a.id === abaAtiva) ? abaAtiva : "painel-registrar";
+  // O painel que está visível na tela manda: é a prova mais confiável
+  // de onde a pessoa está, mesmo se o navegador esqueceu o resto.
+  const painelVisivel = document.querySelector(".painel:not(.oculto)")?.id || "";
+  const abaInicial = abas.some(a => a.id === painelVisivel)
+    ? painelVisivel
+    : abas.some(a => a.id === abaAtiva) ? abaAtiva : "painel-registrar";
   lembrarAba(abaInicial);
+  let grupoAtual = "";
   abas.forEach((aba) => {
+    if (aba.grupo !== grupoAtual) {
+      grupoAtual = aba.grupo;
+      const tituloGrupo = document.createElement("p");
+      tituloGrupo.className = "menu-grupo";
+      tituloGrupo.textContent = grupoAtual;
+      nav.appendChild(tituloGrupo);
+    }
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "aba" + (aba.id === abaInicial ? " ativa" : "");
-    btn.textContent = aba.rotulo;
+    btn.className = "menu-item" + (aba.id === abaInicial ? " ativa" : "");
+    btn.textContent = `${aba.icone} ${aba.rotulo}`;
     btn.addEventListener("click", () => {
       lembrarAba(aba.id);
-      nav.querySelectorAll(".aba").forEach(b => b.classList.remove("ativa"));
+      nav.querySelectorAll(".menu-item").forEach(b => b.classList.remove("ativa"));
       btn.classList.add("ativa");
       document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
       el(aba.id).classList.remove("oculto");
+      el("secao-atual").textContent = `${aba.icone} ${aba.rotulo}`;
+      fecharMenu();
+      window.scrollTo(0, 0);
     });
     nav.appendChild(btn);
   });
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   el(abaInicial).classList.remove("oculto");
+  const abaAtual = abas.find(a => a.id === abaInicial);
+  el("secao-atual").textContent = abaAtual ? `${abaAtual.icone} ${abaAtual.rotulo}` : "";
 }
+
+// ---------- menu lateral (☰) ----------
+
+function abrirMenu() {
+  el("menu-lateral").classList.add("aberto");
+  el("menu-fundo").classList.remove("oculto");
+  el("btn-menu").setAttribute("aria-expanded", "true");
+}
+
+function fecharMenu() {
+  el("menu-lateral").classList.remove("aberto");
+  el("menu-fundo").classList.add("oculto");
+  el("btn-menu").setAttribute("aria-expanded", "false");
+}
+
+el("btn-menu").addEventListener("click", abrirMenu);
+el("btn-fechar-menu").addEventListener("click", fecharMenu);
+el("menu-fundo").addEventListener("click", fecharMenu);
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") fecharMenu();
+});
 
 // ---------- renderização ----------
 
@@ -474,7 +522,7 @@ function renderizarTudo(admin) {
   // Líderes no formulário de entrega
   const seletorLider = el("ent-lider");
   // Lembra o último Comando escolhido, mesmo se a página recarregar.
-  const liderSelecionado = seletorLider.value || sessionStorage.getItem("claDeadComando") || "";
+  const liderSelecionado = seletorLider.value || lerGuardado("claDeadComando") || "";
   seletorLider.innerHTML = estado.lideres.length
     ? `<option value="">Selecione o Comando…</option>` +
       estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
@@ -763,7 +811,7 @@ document.addEventListener("change", async (ev) => {
   if (!sb) return;
   const sel = ev.target;
   if (sel.id === "ent-lider") {
-    try { sessionStorage.setItem("claDeadComando", sel.value); } catch { /* segue sem salvar */ }
+    guardar("claDeadComando", sel.value);
     return;
   }
   if (sel.dataset.cargoLider) {
