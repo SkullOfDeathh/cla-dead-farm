@@ -583,10 +583,20 @@ footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0
 body.login-ativo::before {
   content: "";
   position: fixed;
-  inset: -28px;
+  inset: -40px;
   z-index: 0;
-  background: url("capa.jpg") center / cover no-repeat;
-  filter: blur(22px) brightness(0.5) saturate(1.15);
+  background: url("capa.jpg") center 18% / cover no-repeat;
+  filter: blur(13px) brightness(0.85) saturate(1.4);
+  pointer-events: none;
+}
+body.login-ativo::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(224, 30, 38, 0.22), transparent 55%),
+    linear-gradient(rgba(7, 7, 8, 0.18), rgba(7, 7, 8, 0.45));
   pointer-events: none;
 }
 body.login-ativo > header,
