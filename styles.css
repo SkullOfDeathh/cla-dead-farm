@@ -63,12 +63,10 @@ h2, h3 { letter-spacing: 0.04em; text-transform: uppercase; }
 
 .marca { display: flex; align-items: center; gap: 12px; }
 .logo-cla {
-  width: 58px;
-  height: 58px;
-  object-fit: cover;
-  border-radius: 10px;
-  border: 1px solid var(--borda-vermelha);
-  box-shadow: 0 0 18px rgba(224, 30, 38, 0.35);
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 14px rgba(224, 30, 38, 0.45));
   flex: none;
 }
 
@@ -399,5 +397,13 @@ footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0
   .recursos-form { grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
   .campo-recurso input { font-size: 1.1rem; padding: 12px 6px; }
   .marca h1 { font-size: 1.3rem; }
-  .logo-cla { width: 48px; height: 48px; }
+  .logo-cla { width: 70px; height: 70px; }
+}
+
+.seletor-cargo {
+  width: auto;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 0.88rem;
+  border-radius: 8px;
 }

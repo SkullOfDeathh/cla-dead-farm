@@ -2,6 +2,17 @@
 // CLÃ DEAD — lógica do site (Supabase Auth + Postgres)
 // ============================================================
 
+const CARGOS = ["COMANDO", "SARGENTO", "1° TENENTE", "2° TENENTE", "SUBTENENTE", "SOLDADO"];
+
+function seloCargo(cargo) {
+  return cargo ? ` <span class="status status-sem-meta">${escapar(cargo)}</span>` : "";
+}
+
+function rotuloComando(e) {
+  if (!e.lider) return "";
+  return ` · entregue para <strong>${escapar(e.lider)}</strong>${e.cargo ? ` (${escapar(e.cargo)})` : ""}`;
+}
+
 const RECURSOS = [
   { chave: "gasolina", rotulo: "Gasolina", emoji: "⛽" },
   { chave: "sulfur",   rotulo: "Sulfur",   emoji: "🧪" },
@@ -136,7 +147,7 @@ function progressoDe(entregue, metas) {
 
 function htmlProgresso(entregue, metas) {
   if (!metas) {
-    return `<p class="vazio">O líder ainda não definiu as metas desta semana.<br>Você já pode registrar entregas — elas contam quando a meta sair.</p>` +
+    return `<p class="vazio">O Comando ainda não definiu as metas desta semana.<br>Você já pode registrar entregas — elas contam quando a meta sair.</p>` +
       htmlEntregueSimples(entregue);
   }
   let html = "";
@@ -299,7 +310,7 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
     return;
   }
   if (!data.session) {
-    el("ok-cadastro").textContent = "Conta criada! Confirme seu e-mail pelo link enviado e depois entre aqui. O líder ainda precisa aprovar seu acesso.";
+    el("ok-cadastro").textContent = "Conta criada! Confirme seu e-mail pelo link enviado e depois entre aqui. O Comando ainda precisa aprovar seu acesso.";
   }
   // Se já veio sessão, o onAuthStateChange leva pra tela de aguardando aprovação.
 });
@@ -364,7 +375,8 @@ async function carregarTudo() {
     const semana = semanaAtual();
     el("texto-semana").textContent = semana.texto;
     el("texto-usuario").textContent =
-      estado.perfil.display_name + (estado.perfil.role === "admin" ? " (líder)" : "");
+      estado.perfil.display_name +
+      (estado.perfil.role === "admin" ? " (Comando)" : estado.perfil.cargo ? ` (${estado.perfil.cargo})` : "");
 
     if (!estado.perfil.approved) {
       el("pendente-nome").textContent = estado.perfil.display_name;
@@ -416,7 +428,7 @@ function montarAbas(admin) {
       { id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas" },
       { id: "painel-aprovacoes", rotulo: "Aprovações" },
       { id: "painel-metas", rotulo: "Metas" },
-      { id: "painel-lideres", rotulo: "Líderes" },
+      { id: "painel-lideres", rotulo: "Comando" },
       { id: "painel-historico-geral", rotulo: "Entregas da semana" }
     );
   }
@@ -446,9 +458,9 @@ function renderizarTudo(admin) {
   const seletorLider = el("ent-lider");
   const liderSelecionado = seletorLider.value;
   seletorLider.innerHTML = estado.lideres.length
-    ? `<option value="">Selecione o líder…</option>` +
-      estado.lideres.map(l => `<option value="${escapar(l.nome)}">${escapar(l.nome)}</option>`).join("")
-    : `<option value="">Nenhum líder cadastrado ainda</option>`;
+    ? `<option value="">Selecione o Comando…</option>` +
+      estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
+    : `<option value="">Nenhum Comando cadastrado ainda</option>`;
   if (liderSelecionado) seletorLider.value = liderSelecionado;
 
   // Meu progresso (só aprovadas contam; pendentes aparecem à parte)
@@ -457,7 +469,7 @@ function renderizarTudo(admin) {
   const temPendente = meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira > 0;
   el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas) +
     (temPendente
-      ? `<p class="dica">⏳ Aguardando confirmação do líder: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
+      ? `<p class="dica">⏳ Aguardando confirmação do Comando: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
       : "");
 
   // Meu histórico
@@ -466,7 +478,7 @@ function renderizarTudo(admin) {
         <li>
           <div>
             <span class="valores">⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
-            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? ` · entregue para <strong>${escapar(e.lider)}</strong>` : ""}</span>
+            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
@@ -501,7 +513,7 @@ function renderizarTudo(admin) {
   const porLider = new Map();
   for (const e of estado.todasEntregas) {
     if (statusEntrega(e) !== "aprovada") continue;
-    const nome = e.lider || "Sem líder informado";
+    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem Comando informado";
     if (!porLider.has(nome)) porLider.set(nome, []);
     porLider.get(nome).push(e);
   }
@@ -521,7 +533,7 @@ function renderizarTudo(admin) {
       ${estado.metas ? "" : "<br>⚠️ As metas desta semana ainda não foram definidas (aba Metas)."}
     </p>
     ${porLider.size ? `
-    <h3 class="subtitulo-secao">Recebido por líder (aprovado)</h3>
+    <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
     <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
       const t = somarEntregas(lista);
       return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
@@ -536,7 +548,7 @@ function renderizarTudo(admin) {
           <div>
             <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
             <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span><br>
-            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? ` · entregue para <strong>${escapar(e.lider)}</strong>` : " · sem líder informado"}</span>
+            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
@@ -549,12 +561,15 @@ function renderizarTudo(admin) {
   el("lista-lideres").innerHTML = estado.lideres.length
     ? `<ul class="lista">${estado.lideres.map(l => `
         <li>
-          <div><span class="quem">👑 ${escapar(l.nome)}</span></div>
+          <div><span class="quem">👑 ${escapar(l.nome)}</span>${seloCargo(l.cargo || "COMANDO")}</div>
           <div class="acoes">
+            <select class="seletor-cargo" data-cargo-lider="${l.id}" aria-label="Cargo de ${escapar(l.nome)}">
+              ${CARGOS.map(c => `<option value="${c}"${(l.cargo || "COMANDO") === c ? " selected" : ""}>${c}</option>`).join("")}
+            </select>
             <button type="button" class="btn btn-mini btn-remover" data-excluir-lider="${l.id}">Remover</button>
           </div>
         </li>`).join("")}</ul>`
-    : `<p class="vazio">Nenhum líder cadastrado. Adicione os nicks acima pra os membros poderem registrar entregas.</p>`;
+    : `<p class="vazio">Nenhum Comando cadastrado. Adicione os oficiais acima pra os membros poderem registrar entregas.</p>`;
 
   el("tabela-membros").innerHTML = aprovados.length ? `
     <div class="tabela-wrap"><table>
@@ -564,7 +579,7 @@ function renderizarTudo(admin) {
       <tbody>
         ${linhasMembros.map(l => `
           <tr>
-            <td><strong>${escapar(l.perfil.display_name)}</strong>${l.perfil.role === "admin" ? " 👑" : ""}</td>
+            <td><strong>${escapar(l.perfil.display_name)}</strong>${l.perfil.role === "admin" ? " 👑" : ""}${l.perfil.cargo ? `<br><span class="quando">${escapar(l.perfil.cargo)}</span>` : ""}</td>
             ${RECURSOS.map(r => {
               const meta = estado.metas ? estado.metas[r.chave] || 0 : null;
               const feito = l.total[r.chave] || 0;
@@ -597,12 +612,16 @@ function renderizarTudo(admin) {
     ? `<ul class="lista">${aprovados.map(p => `
         <li>
           <div>
-            <span class="quem">${escapar(p.display_name)}</span>${p.role === "admin" ? " 👑 líder" : ""}<br>
+            <span class="quem">${escapar(p.display_name)}</span>${p.role === "admin" ? " 👑 Comando" : seloCargo(p.cargo)}<br>
             <span class="quando">membro desde ${formatarDataHora(p.created_at)}</span>
           </div>
-          ${p.id !== estado.usuario.id ? `<div class="acoes">
-            <button type="button" class="btn btn-mini btn-remover" data-remover-acesso="${p.id}">Remover acesso</button>
-          </div>` : ""}
+          <div class="acoes">
+            <select class="seletor-cargo" data-cargo-membro="${p.id}" aria-label="Cargo de ${escapar(p.display_name)}">
+              <option value=""${!p.cargo ? " selected" : ""}>Sem cargo</option>
+              ${CARGOS.map(c => `<option value="${c}"${p.cargo === c ? " selected" : ""}>${c}</option>`).join("")}
+            </select>
+            ${p.id !== estado.usuario.id ? `<button type="button" class="btn btn-mini btn-remover" data-remover-acesso="${p.id}">Remover acesso</button>` : ""}
+          </div>
         </li>`).join("")}</ul>`
     : `<p class="vazio">Nenhum membro aprovado ainda.</p>`;
 
@@ -619,7 +638,7 @@ function renderizarTudo(admin) {
           <div>
             <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
             <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
-            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? ` · entregue para <strong>${escapar(e.lider)}</strong>` : ""}</span>
+            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
@@ -639,20 +658,21 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const sulfur = numeroInteiro(el("ent-sulfur").value);
   const madeira = numeroInteiro(el("ent-madeira").value);
   const lider = el("ent-lider").value;
+  const cargo = el("ent-lider").selectedOptions[0]?.dataset.cargo || null;
   if (gasolina + sulfur + madeira === 0) {
     el("erro-entrega").textContent = "Informe pelo menos um recurso maior que zero.";
     return;
   }
   if (!lider) {
     el("erro-entrega").textContent = estado.lideres.length
-      ? "Selecione pra qual líder você entregou."
-      : "Nenhum líder cadastrado ainda. Avise o líder do clã pra cadastrar os líderes no site.";
+      ? "Selecione pra qual Comando você entregou."
+      : "Nenhum Comando cadastrado ainda. Avise o Comando do clã pra cadastrar os oficiais no site.";
     return;
   }
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
   const { error } = await sb.from("deliveries").insert({
-    user_id: estado.usuario.id, gasolina, sulfur, madeira, lider
+    user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo
   });
   btn.disabled = false;
   if (error) {
@@ -664,7 +684,7 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   el("ent-sulfur").value = 0;
   el("ent-madeira").value = 0;
   await carregarTudo();
-  el("ok-entrega").textContent = `Entrega registrada para ${lider}! ⏳ Ela conta pra meta assim que o admin confirmar com o líder.`;
+  el("ok-entrega").textContent = `Entrega registrada para ${lider}! ⏳ Ela conta pra meta assim que o Comando confirmar a entrega.`;
 });
 
 el("form-lider").addEventListener("submit", async (ev) => {
@@ -673,18 +693,19 @@ el("form-lider").addEventListener("submit", async (ev) => {
   el("erro-lider").textContent = "";
   el("ok-lider").textContent = "";
   const nome = el("novo-lider").value.trim();
-  if (!nome) { el("erro-lider").textContent = "Digite o nick do líder."; return; }
-  const { error } = await sb.from("lideres").insert({ nome });
+  if (!nome) { el("erro-lider").textContent = "Digite o nick do oficial."; return; }
+  const cargo = el("novo-lider-cargo").value;
+  const { error } = await sb.from("lideres").insert({ nome, cargo });
   if (error) {
     el("erro-lider").textContent = (error.message || "").includes("duplicate")
-      ? "Esse líder já está cadastrado."
+      ? "Esse oficial já está cadastrado no Comando."
       : "Não consegui adicionar. Tente de novo.";
     console.error(error);
     return;
   }
   el("novo-lider").value = "";
   await carregarTudo();
-  el("ok-lider").textContent = `Líder ${nome} adicionado! ✅`;
+  el("ok-lider").textContent = `${nome} adicionado ao Comando! ✅`;
 });
 
 el("form-metas").addEventListener("submit", async (ev) => {
@@ -706,6 +727,24 @@ el("form-metas").addEventListener("submit", async (ev) => {
   }
   await carregarTudo();
   el("ok-metas").textContent = "Metas salvas! ✅";
+});
+
+// Seletores de cargo (oficiais do Comando e membros)
+document.addEventListener("change", async (ev) => {
+  if (!sb) return;
+  const sel = ev.target;
+  if (sel.dataset.cargoLider) {
+    const { error } = await sb.from("lideres")
+      .update({ cargo: sel.value }).eq("id", sel.dataset.cargoLider);
+    if (error) { alert("Não consegui alterar o cargo. Tente de novo."); }
+    await carregarTudo();
+  }
+  if (sel.dataset.cargoMembro) {
+    const { error } = await sb.from("profiles")
+      .update({ cargo: sel.value || null }).eq("id", sel.dataset.cargoMembro);
+    if (error) { alert("Não consegui alterar o cargo. Tente de novo."); }
+    await carregarTudo();
+  }
 });
 
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
@@ -767,7 +806,7 @@ document.addEventListener("click", async (ev) => {
   }
 
   if (alvo.dataset.excluirLider) {
-    if (!confirm("Remover este líder da lista? As entregas já registradas pra ele continuam no histórico.")) return;
+    if (!confirm("Remover este oficial do Comando? As entregas já registradas pra ele continuam no histórico.")) return;
     alvo.disabled = true;
     const { error } = await sb.from("lideres")
       .delete().eq("id", alvo.dataset.excluirLider);
@@ -795,19 +834,19 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   const porLiderDiscord = new Map();
   for (const e of estado.todasEntregas) {
     if (statusEntrega(e) !== "aprovada") continue;
-    const nome = e.lider || "Sem líder informado";
+    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem Comando informado";
     if (!porLiderDiscord.has(nome)) porLiderDiscord.set(nome, []);
     porLiderDiscord.get(nome).push(e);
   }
   if (porLiderDiscord.size) {
-    texto += `👑 Recebido por líder:\n`;
+    texto += `👑 Recebido pelo Comando:\n`;
     for (const [nome, lista] of porLiderDiscord) {
       const t = somarEntregas(lista);
       texto += `• ${nome}: ⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}\n`;
     }
   }
   const pendentesDiscord = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
-  if (pendentesDiscord) texto += `⏳ ${pendentesDiscord} entrega(s) aguardando confirmação do líder.\n`;
+  if (pendentesDiscord) texto += `⏳ ${pendentesDiscord} entrega(s) aguardando confirmação do Comando.\n`;
   texto += `\n`;
 
   const completos = [];
@@ -815,17 +854,18 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   for (const p of aprovados) {
     const total = somarEntregas(porMembro.get(p.id) || []);
     const prog = progressoDe(total, estado.metas);
+    const nomeComCargo = p.cargo ? `${p.display_name} (${p.cargo})` : p.display_name;
     if (prog.status === "completo") {
-      completos.push(`✅ ${p.display_name}`);
+      completos.push(`✅ ${nomeComCargo}`);
     } else if (estado.metas) {
       const faltas = RECURSOS
         .map(r => ({ r, falta: Math.max((estado.metas[r.chave] || 0) - (total[r.chave] || 0), 0) }))
         .filter(x => x.falta > 0)
         .map(x => `${x.r.emoji} ${x.falta}`)
         .join(" · ");
-      devendo.push(`⚠️ ${p.display_name} — falta ${faltas} (${prog.pct}%)`);
+      devendo.push(`⚠️ ${nomeComCargo} — falta ${faltas} (${prog.pct}%)`);
     } else {
-      devendo.push(`• ${p.display_name} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
+      devendo.push(`• ${nomeComCargo} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
     }
   }
   if (completos.length) texto += `**Completaram a meta:**\n${completos.join("\n")}\n\n`;

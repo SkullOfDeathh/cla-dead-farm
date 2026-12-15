@@ -16,7 +16,7 @@
 
 <header class="topo">
   <div class="marca">
-    <img class="logo-cla" src="logo.jpg" alt="Emblema Skull of Death">
+    <img class="logo-cla" src="logo.png" alt="Caveira Skull of Death">
     <div>
       <h1>CLÃ <span>DEAD</span></h1>
       <p class="subtitulo">Skull of Death · <span class="oxide">Oxide Mobile</span></p>
@@ -93,7 +93,7 @@
           <button class="btn-olho" type="button" data-alvo="cad-senha" aria-label="Mostrar senha">👁️</button>
         </div>
         <button class="btn btn-primario btn-grande" type="submit">Criar conta</button>
-        <p class="dica">Depois de criar, o líder precisa aprovar seu acesso.</p>
+        <p class="dica">Depois de criar, o Comando precisa aprovar seu acesso.</p>
         <p class="msg-erro" id="erro-cadastro" role="alert"></p>
         <p class="msg-ok" id="ok-cadastro" role="status"></p>
       </form>
@@ -105,7 +105,7 @@
     <div class="cartao centro">
       <p class="icone-grande">⏳</p>
       <h2>Aguardando aprovação</h2>
-      <p>Sua conta foi criada, <strong id="pendente-nome"></strong>. Assim que o líder aprovar seu acesso, você já pode registrar suas entregas aqui.</p>
+      <p>Sua conta foi criada, <strong id="pendente-nome"></strong>. Assim que o Comando aprovar seu acesso, você já pode registrar suas entregas aqui.</p>
       <button id="btn-atualizar-pendente" class="btn btn-primario btn-grande" type="button">Verificar de novo</button>
     </div>
   </section>
@@ -144,9 +144,9 @@
               <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
             </div>
           </div>
-          <label for="ent-lider">Entregue para qual líder?</label>
+          <label for="ent-lider">Entregue para qual Comando?</label>
           <select id="ent-lider" required>
-            <option value="">Selecione o líder…</option>
+            <option value="">Selecione o Comando…</option>
           </select>
           <button class="btn btn-primario btn-grande" type="submit">Enviar entrega</button>
           <p class="msg-erro" id="erro-entrega" role="alert"></p>
@@ -224,26 +224,35 @@
     <div id="painel-aprovar-entregas" class="painel oculto">
       <div class="cartao">
         <h2>Entregas aguardando confirmação</h2>
-        <p class="dica">Confira com o líder se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
+        <p class="dica">Confira com o Comando se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
         <div id="lista-entregas-pendentes"></div>
       </div>
     </div>
 
-    <!-- Admin: líderes -->
+    <!-- Admin: comando -->
     <div id="painel-lideres" class="painel oculto">
       <div class="cartao">
-        <h2>Líderes que recebem entregas</h2>
-        <p class="dica">Cadastre o nick de cada líder. Ao registrar uma entrega, o membro escolhe pra qual líder entregou.</p>
+        <h2>Comando que recebe entregas</h2>
+        <p class="dica">Cadastre o nick e o cargo de cada oficial. Ao registrar uma entrega, o membro escolhe pra qual Comando entregou.</p>
         <form id="form-lider" novalidate>
-          <label for="novo-lider">Nick do líder</label>
+          <label for="novo-lider">Nick do oficial</label>
           <input id="novo-lider" type="text" placeholder="Ex.: DEAD OFICIAL" maxlength="40" required>
-          <button class="btn btn-primario btn-grande" type="submit">Adicionar líder</button>
+          <label for="novo-lider-cargo">Cargo</label>
+          <select id="novo-lider-cargo">
+            <option value="COMANDO">COMANDO</option>
+            <option value="SARGENTO">SARGENTO</option>
+            <option value="1° TENENTE">1° TENENTE</option>
+            <option value="2° TENENTE">2° TENENTE</option>
+            <option value="SUBTENENTE">SUBTENENTE</option>
+            <option value="SOLDADO">SOLDADO</option>
+          </select>
+          <button class="btn btn-primario btn-grande" type="submit">Adicionar ao Comando</button>
           <p class="msg-erro" id="erro-lider" role="alert"></p>
           <p class="msg-ok" id="ok-lider" role="status"></p>
         </form>
       </div>
       <div class="cartao">
-        <h2>Líderes cadastrados</h2>
+        <h2>Comando cadastrado</h2>
         <div id="lista-lideres"></div>
       </div>
     </div>
