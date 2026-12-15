@@ -157,7 +157,7 @@ function mostrarTela(id) {
 function mensagemErroAuth(erro) {
   const m = (erro && erro.message) || "";
   if (m.includes("Invalid login credentials")) return "E-mail ou senha incorretos.";
-  if (m.includes("User already registered")) return "Esse e-mail já tem conta. Use a aba Entrar.";
+  if (m.includes("User already registered")) return "Esse e-mail já tem conta — sua conta provavelmente já foi criada numa tentativa anterior. Entre com a senha que você definiu.";
   if (m.includes("Password should be at least")) return "A senha precisa ter pelo menos 6 caracteres.";
   if (m.includes("valid email")) return "Digite um e-mail válido.";
   if (m.includes("Email not confirmed")) return "Confirme seu e-mail pelo link que enviamos e tente de novo.";
@@ -175,6 +175,18 @@ function trocarAbaAuth(login) {
   el("form-login").classList.toggle("oculto", !login);
   el("form-cadastro").classList.toggle("oculto", login);
 }
+
+// Mostrar/ocultar senha (botão de olho)
+document.querySelectorAll(".btn-olho").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const campo = el(btn.dataset.alvo);
+    const mostrar = campo.type === "password";
+    campo.type = mostrar ? "text" : "password";
+    btn.textContent = mostrar ? "🙈" : "👁️";
+    btn.setAttribute("aria-label", mostrar ? "Ocultar senha" : "Mostrar senha");
+    campo.focus();
+  });
+});
 
 el("form-login").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -200,7 +212,24 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
     password: senha,
     options: { data: { display_name: nome } }
   });
-  if (error) { el("erro-cadastro").textContent = mensagemErroAuth(error); return; }
+  if (error) {
+    el("erro-cadastro").textContent = mensagemErroAuth(error);
+    if ((error.message || "").includes("User already registered")) {
+      // Conta já existe: leva pra aba Entrar com o e-mail preenchido.
+      el("login-email").value = email;
+      trocarAbaAuth(true);
+      el("erro-login").textContent = "Esse e-mail já tem conta. Entre com a senha que você definiu ao criar.";
+    }
+    return;
+  }
+  // Proteção anti-enumeração: e-mail repetido pode voltar sem erro,
+  // mas com identities vazio. Nesse caso a conta já existia.
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    el("login-email").value = email;
+    trocarAbaAuth(true);
+    el("erro-login").textContent = "Esse e-mail já tem conta. Entre com a senha que você definiu ao criar.";
+    return;
+  }
   if (!data.session) {
     el("ok-cadastro").textContent = "Conta criada! Confirme seu e-mail pelo link enviado e depois entre aqui. O líder ainda precisa aprovar seu acesso.";
   }

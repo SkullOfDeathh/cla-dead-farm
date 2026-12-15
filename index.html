@@ -46,7 +46,10 @@
         <label for="login-email">E-mail</label>
         <input id="login-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
         <label for="login-senha">Senha</label>
-        <input id="login-senha" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+        <div class="campo-senha">
+          <input id="login-senha" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+          <button class="btn-olho" type="button" data-alvo="login-senha" aria-label="Mostrar senha">👁️</button>
+        </div>
         <button class="btn btn-primario btn-grande" type="submit">Entrar</button>
         <p class="msg-erro" id="erro-login" role="alert"></p>
       </form>
@@ -57,7 +60,10 @@
         <label for="cad-email">E-mail</label>
         <input id="cad-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
         <label for="cad-senha">Senha (mínimo 6 caracteres)</label>
-        <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="6" required>
+        <div class="campo-senha">
+          <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="6" required>
+          <button class="btn-olho" type="button" data-alvo="cad-senha" aria-label="Mostrar senha">👁️</button>
+        </div>
         <button class="btn btn-primario btn-grande" type="submit">Criar conta</button>
         <p class="dica">Depois de criar, o líder precisa aprovar seu acesso.</p>
         <p class="msg-erro" id="erro-cadastro" role="alert"></p>

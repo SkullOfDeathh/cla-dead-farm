@@ -304,3 +304,22 @@ footer {
   .campo-recurso input { font-size: 1.1rem; padding: 12px 6px; }
   .marca h1 { font-size: 1.3rem; }
 }
+
+/* Campo de senha com botão de mostrar/ocultar */
+.campo-senha { position: relative; }
+.campo-senha input { padding-right: 52px; }
+.btn-olho {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  font-size: 1.15rem;
+  cursor: pointer;
+  border-radius: 8px;
+  line-height: 1;
+}
+.btn-olho:active { background: rgba(255, 255, 255, 0.08); }
