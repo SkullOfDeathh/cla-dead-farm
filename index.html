@@ -10,7 +10,7 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 
@@ -155,7 +155,10 @@
               <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
             </div>
           </div>
-          <p class="dica">As entregas vão para o Comando (<strong>DEAD OFICIAL</strong>), que confirma cada uma.</p>
+          <label for="ent-lider">Entregue para qual Comando?</label>
+          <select id="ent-lider" required>
+            <option value="">Selecione o Comando…</option>
+          </select>
           <p class="dica oculto" id="editando-aviso"></p>
           <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Enviar entrega</button>
           <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-edicao">Cancelar edição</button>
@@ -254,8 +257,36 @@
     <div id="painel-aprovar-entregas" class="painel oculto">
       <div class="cartao">
         <h2>Entregas aguardando confirmação</h2>
-        <p class="dica">Confira se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
+        <p class="dica">Confira com o Comando se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
         <div id="lista-entregas-pendentes"></div>
+      </div>
+    </div>
+
+    <!-- Admin: comando -->
+    <div id="painel-lideres" class="painel oculto">
+      <div class="cartao">
+        <h2>Comando que recebe entregas</h2>
+        <p class="dica">Cadastre o nick e o cargo de cada oficial. Ao registrar uma entrega, o membro escolhe pra qual Comando entregou.</p>
+        <form id="form-lider" novalidate>
+          <label for="novo-lider">Nick do oficial</label>
+          <input id="novo-lider" type="text" placeholder="Ex.: DEAD OFICIAL" maxlength="40" required>
+          <label for="novo-lider-cargo">Cargo</label>
+          <select id="novo-lider-cargo">
+            <option value="COMANDO">COMANDO</option>
+            <option value="SARGENTO">SARGENTO</option>
+            <option value="1° TENENTE">1° TENENTE</option>
+            <option value="2° TENENTE">2° TENENTE</option>
+            <option value="SUBTENENTE">SUBTENENTE</option>
+            <option value="SOLDADO">SOLDADO</option>
+          </select>
+          <button class="btn btn-primario btn-grande" type="submit">Adicionar ao Comando</button>
+          <p class="msg-erro" id="erro-lider" role="alert"></p>
+          <p class="msg-ok" id="ok-lider" role="status"></p>
+        </form>
+      </div>
+      <div class="cartao">
+        <h2>Comando cadastrado</h2>
+        <div id="lista-lideres"></div>
       </div>
     </div>
 
@@ -277,6 +308,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

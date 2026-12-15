@@ -2,20 +2,14 @@
 // CLÃ DEAD — lógica do site (Supabase Auth + Postgres)
 // ============================================================
 
-// O Comando é só o líder DEAD OFICIAL (recebe e confirma todas as entregas).
-// Os cargos abaixo são os que o Comando pode dar aos membros.
-const COMANDO_NOME = "DEAD OFICIAL";
-const COMANDO_CARGO = "COMANDO";
-const CARGOS = ["SARGENTO", "1° TENENTE", "2° TENENTE", "SUBTENENTE", "SOLDADO"];
+const CARGOS = ["COMANDO", "SARGENTO", "1° TENENTE", "2° TENENTE", "SUBTENENTE", "SOLDADO"];
 
 function seloCargo(cargo) {
   return cargo ? ` <span class="status status-sem-meta">${escapar(cargo)}</span>` : "";
 }
 
 function rotuloComando(e) {
-  // Todas as entregas vão pro Comando (DEAD OFICIAL); só mostra o
-  // recebedor em entregas antigas, de quando havia outros oficiais.
-  if (!e.lider || e.lider === COMANDO_NOME) return "";
+  if (!e.lider) return "";
   return ` · entregue para <strong>${escapar(e.lider)}</strong>${e.cargo ? ` (${escapar(e.cargo)})` : ""}`;
 }
 
@@ -58,6 +52,7 @@ const estado = {
   minhasEntregas: [],   // entregas do usuário na semana
   todosPerfis: [],      // admin: todos os perfis
   todasEntregas: [],    // admin: entregas da semana de todos
+  lideres: [],          // nicks dos líderes que recebem entregas
   ranking: [],          // totais aprovados por membro (função ranking_semana)
   abasAtuais: [],       // abas montadas (pra mostrarPainel achar o rótulo)
   editandoId: null,     // id da entrega em edição, ou null
@@ -416,6 +411,12 @@ async function carregarTudo() {
 
     const admin = estado.perfil.role === "admin";
     estado.metas = await carregarMetas(semana);
+    const { data: lideres, error: erroLideres } = await sb
+      .from("lideres")
+      .select("*")
+      .order("nome", { ascending: true });
+    if (erroLideres) throw erroLideres;
+    estado.lideres = lideres || [];
     if (admin) {
       const { data: perfis, error } = await sb
         .from("profiles")
@@ -452,8 +453,10 @@ async function carregarTudo() {
 // ---------- abas do app ----------
 
 function montarAbas(admin) {
+  // O Comando (admin) recebe e aprova — não entrega meta.
+  // Por isso a aba Registrar não aparece pra conta admin.
   const abas = [
-    { id: "painel-registrar", rotulo: "Registrar", icone: "📝", grupo: "Farm" },
+    ...(admin ? [] : [{ id: "painel-registrar", rotulo: "Registrar", icone: "📝", grupo: "Farm" }]),
     { id: "painel-historico", rotulo: "Meu histórico", icone: "🗂️", grupo: "Farm" },
     { id: "painel-ranking", rotulo: "Ranking", icone: "🏆", grupo: "Farm" },
     { id: "painel-semanas", rotulo: "Semanas anteriores", icone: "📅", grupo: "Farm" }
@@ -465,6 +468,7 @@ function montarAbas(admin) {
       { id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas", icone: "✅", grupo: "Comando" },
       { id: "painel-aprovacoes", rotulo: "Aprovações", icone: "👥", grupo: "Comando" },
       { id: "painel-metas", rotulo: "Metas", icone: "🎯", grupo: "Comando" },
+      { id: "painel-lideres", rotulo: "Comando", icone: "👑", grupo: "Comando" },
       { id: "painel-historico-geral", rotulo: "Entregas da semana", icone: "📦", grupo: "Comando" }
     );
   }
@@ -476,7 +480,7 @@ function montarAbas(admin) {
   const painelVisivel = document.querySelector(".painel:not(.oculto)")?.id || "";
   const abaInicial = abas.some(a => a.id === painelVisivel)
     ? painelVisivel
-    : abas.some(a => a.id === abaAtiva) ? abaAtiva : "painel-registrar";
+    : abas.some(a => a.id === abaAtiva) ? abaAtiva : abas[0].id;
   lembrarAba(abaInicial);
   let grupoAtual = "";
   abas.forEach((aba) => {
@@ -519,7 +523,9 @@ function mostrarPainel(id) {
     if (itens[i]) itens[i].classList.toggle("ativa", aba.id === id);
   });
   const aba = estado.abasAtuais.find(a => a.id === id);
-  el("secao-atual").textContent = aba ? `${aba.icone} ${aba.rotulo}` : "";
+  el("secao-atual").textContent = aba
+    ? `${aba.icone} ${aba.rotulo}`
+    : id === "painel-registrar" ? "✏️ Editar entrega" : "";
 }
 
 // Bolinha no ☰ com o total de pendências do Comando
@@ -559,6 +565,15 @@ document.addEventListener("keydown", (ev) => {
 // ---------- renderização ----------
 
 function renderizarTudo(admin) {
+  // Líderes no formulário de entrega
+  const seletorLider = el("ent-lider");
+  // Lembra o último Comando escolhido, mesmo se a página recarregar.
+  const liderSelecionado = seletorLider.value || lerGuardado("claDeadComando") || "";
+  seletorLider.innerHTML = estado.lideres.length
+    ? `<option value="">Selecione o Comando…</option>` +
+      estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
+    : `<option value="">Nenhum Comando cadastrado ainda</option>`;
+  if (liderSelecionado) seletorLider.value = liderSelecionado;
 
   // Meu progresso (só aprovadas contam; pendentes aparecem à parte)
   const meuTotal = somarEntregas(estado.minhasEntregas);
@@ -599,7 +614,9 @@ function renderizarTudo(admin) {
     if (entregasPorMembro.has(e.user_id)) entregasPorMembro.get(e.user_id).push(e);
   }
 
-  const linhasMembros = aprovados.map(p => {
+  // Quem farma são os membros; o Comando recebe e aprova.
+  const membrosFarm = aprovados.filter(p => p.role !== "admin");
+  const linhasMembros = membrosFarm.map(p => {
     const total = somarEntregas(entregasPorMembro.get(p.id) || []);
     const prog = progressoDe(total, estado.metas);
     return { perfil: p, total, prog };
@@ -610,6 +627,15 @@ function renderizarTudo(admin) {
 
   const entregasPendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente");
 
+  // Total recebido por líder (só entregas aprovadas)
+  const porLider = new Map();
+  for (const e of estado.todasEntregas) {
+    if (statusEntrega(e) !== "aprovada") continue;
+    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem Comando informado";
+    if (!porLider.has(nome)) porLider.set(nome, []);
+    porLider.get(nome).push(e);
+  }
+
   el("resumo-cla").innerHTML = `
     <div class="resumo-numeros">
       ${RECURSOS.map(r => `
@@ -619,12 +645,18 @@ function renderizarTudo(admin) {
         </div>`).join("")}
     </div>
     <p class="resumo-membros">
-      <strong>${completos}</strong> de <strong>${aprovados.length}</strong> membros completaram a meta da semana.
+      <strong>${completos}</strong> de <strong>${membrosFarm.length}</strong> membros completaram a meta da semana.
       ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> entrega(s) aguardando sua confirmação (aba Aprovar entregas).` : ""}
       ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> cadastro(s) aguardando aprovação.` : ""}
       ${estado.metas ? "" : "<br>⚠️ As metas desta semana ainda não foram definidas (aba Metas)."}
     </p>
-    `;
+    ${porLider.size ? `
+    <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
+    <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
+      const t = somarEntregas(lista);
+      return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
+        <span class="valores">⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}</span></div></li>`;
+    }).join("")}</ul>` : ""}`;
 
   // Entregas aguardando confirmação
   const nomePorIdPend = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
@@ -634,7 +666,7 @@ function renderizarTudo(admin) {
           <div>
             <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
             <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span><br>
-            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
+            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
@@ -643,8 +675,21 @@ function renderizarTudo(admin) {
         </li>`).join("")}</ul>`
     : `<p class="vazio">Nenhuma entrega aguardando confirmação. 🎉</p>`;
 
+  // Líderes cadastrados
+  el("lista-lideres").innerHTML = estado.lideres.length
+    ? `<ul class="lista">${estado.lideres.map(l => `
+        <li>
+          <div><span class="quem">👑 ${escapar(l.nome)}</span>${seloCargo(l.cargo || "COMANDO")}</div>
+          <div class="acoes">
+            <select class="seletor-cargo" data-cargo-lider="${l.id}" aria-label="Cargo de ${escapar(l.nome)}">
+              ${CARGOS.map(c => `<option value="${c}"${(l.cargo || "COMANDO") === c ? " selected" : ""}>${c}</option>`).join("")}
+            </select>
+            <button type="button" class="btn btn-mini btn-remover" data-excluir-lider="${l.id}">Remover</button>
+          </div>
+        </li>`).join("")}</ul>`
+    : `<p class="vazio">Nenhum Comando cadastrado. Adicione os oficiais acima pra os membros poderem registrar entregas.</p>`;
 
-  el("tabela-membros").innerHTML = aprovados.length ? `
+  el("tabela-membros").innerHTML = membrosFarm.length ? `
     <div class="tabela-wrap"><table>
       <thead><tr>
         <th>Membro</th><th>⛽ Gasolina</th><th>🧪 Sulfur</th><th>🪵 Madeira</th><th>Progresso</th><th>Status</th>
@@ -729,7 +774,9 @@ function renderizarRanking() {
     caixa.innerHTML = `<p class="vazio">Ranking indisponível no momento. Tente recarregar a página.</p>`;
     return;
   }
-  const linhas = estado.ranking.map(r => {
+  const linhas = estado.ranking
+    .filter(r => !(estado.perfil?.role === "admin" && r.user_id === estado.usuario.id))
+    .map(r => {
     const total = {
       gasolina: Number(r.gasolina) || 0,
       sulfur: Number(r.sulfur) || 0,
@@ -835,7 +882,7 @@ function renderizarSemanaAnterior(admin) {
     return;
   }
 
-  const aprovados = estado.todosPerfis.filter(p => p.approved);
+  const aprovados = estado.todosPerfis.filter(p => p.approved && p.role !== "admin");
   const porMembro = new Map(aprovados.map(p => [p.id, []]));
   for (const e of entregas) {
     if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
@@ -894,19 +941,24 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const gasolina = numeroInteiro(el("ent-gasolina").value);
   const sulfur = numeroInteiro(el("ent-sulfur").value);
   const madeira = numeroInteiro(el("ent-madeira").value);
-  const lider = COMANDO_NOME;
-  const cargo = COMANDO_CARGO;
+  const lider = el("ent-lider").value;
+  const cargo = el("ent-lider").selectedOptions[0]?.dataset.cargo || null;
   if (gasolina + sulfur + madeira === 0) {
     el("erro-entrega").textContent = "Informe pelo menos um recurso maior que zero.";
+    return;
+  }
+  if (!lider) {
+    el("erro-entrega").textContent = estado.lideres.length
+      ? "Selecione pra qual Comando você entregou."
+      : "Nenhum Comando cadastrado ainda. Avise o Comando do clã pra cadastrar os oficiais no site.";
     return;
   }
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
   let error;
   if (estado.editandoId) {
-    // Na edição, mantém quem recebeu originalmente.
     ({ error } = await sb.from("deliveries")
-      .update({ gasolina, sulfur, madeira })
+      .update({ gasolina, sulfur, madeira, lider, cargo })
       .eq("id", estado.editandoId));
   } else {
     ({ error } = await sb.from("deliveries").insert({
@@ -935,7 +987,7 @@ el("form-entrega").addEventListener("submit", async (ev) => {
       ? "Alterações salvas! ✅"
       : "Alterações salvas! ⏳ A entrega voltou pra confirmação do Comando.";
   } else {
-    el("ok-entrega").textContent = `Entrega registrada! ⏳ Ela conta pra meta assim que o Comando (${COMANDO_NOME}) confirmar.`;
+    el("ok-entrega").textContent = `Entrega registrada para ${lider}! ⏳ Ela conta pra meta assim que o Comando confirmar a entrega.`;
   }
 });
 
@@ -955,6 +1007,15 @@ function entrarModoEdicao(entrega, origem) {
   el("ent-gasolina").value = entrega.gasolina || 0;
   el("ent-sulfur").value = entrega.sulfur || 0;
   el("ent-madeira").value = entrega.madeira || 0;
+  const seletor = el("ent-lider");
+  if (entrega.lider && ![...seletor.options].some(o => o.value === entrega.lider)) {
+    const opcao = document.createElement("option");
+    opcao.value = entrega.lider;
+    opcao.textContent = entrega.cargo ? `${entrega.lider} — ${entrega.cargo}` : entrega.lider;
+    opcao.dataset.cargo = entrega.cargo || "COMANDO";
+    seletor.appendChild(opcao);
+  }
+  seletor.value = entrega.lider || "";
   const admin = estado.perfil?.role === "admin";
   el("editando-aviso").textContent = admin
     ? `✏️ Editando a entrega de ${formatarDataHora(entrega.created_at)}.`
@@ -976,6 +1037,27 @@ el("btn-cancelar-edicao").addEventListener("click", () => {
   el("ent-madeira").value = 0;
   el("erro-entrega").textContent = "";
   mostrarPainel(origem);
+});
+
+el("form-lider").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!sb) return;
+  el("erro-lider").textContent = "";
+  el("ok-lider").textContent = "";
+  const nome = el("novo-lider").value.trim();
+  if (!nome) { el("erro-lider").textContent = "Digite o nick do oficial."; return; }
+  const cargo = el("novo-lider-cargo").value;
+  const { error } = await sb.from("lideres").insert({ nome, cargo });
+  if (error) {
+    el("erro-lider").textContent = (error.message || "").includes("duplicate")
+      ? "Esse oficial já está cadastrado no Comando."
+      : "Não consegui adicionar. Tente de novo.";
+    console.error(error);
+    return;
+  }
+  el("novo-lider").value = "";
+  await carregarTudo();
+  el("ok-lider").textContent = `${nome} adicionado ao Comando! ✅`;
 });
 
 el("form-metas").addEventListener("submit", async (ev) => {
@@ -1014,9 +1096,30 @@ function mostrarSalvo(seletor) {
 document.addEventListener("change", async (ev) => {
   if (!sb) return;
   const sel = ev.target;
+  if (sel.id === "ent-lider") {
+    guardar("claDeadComando", sel.value);
+    return;
+  }
   if (sel.id === "semana-anterior-select") {
     await carregarSemanaAnterior(Number.parseInt(sel.value, 10) || 1, estado.perfil?.role === "admin");
     return;
+  }
+  if (sel.dataset.cargoLider) {
+    const id = sel.dataset.cargoLider;
+    const novo = sel.value;
+    const oficial = estado.lideres.find(l => String(l.id) === id);
+    const anterior = oficial?.cargo || "COMANDO";
+    sel.disabled = true;
+    const { error } = await sb.from("lideres").update({ cargo: novo }).eq("id", id);
+    sel.disabled = false;
+    if (error) {
+      sel.value = anterior;
+      alert("Não consegui alterar o cargo. Tente de novo.");
+      return;
+    }
+    if (oficial) oficial.cargo = novo;
+    renderizarTudo(true);
+    mostrarSalvo(document.querySelector(`[data-cargo-lider="${id}"]`));
   }
   if (sel.dataset.cargoMembro) {
     const id = sel.dataset.cargoMembro;
@@ -1040,7 +1143,7 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider]");
   if (!alvo) return;
 
   if (alvo.dataset.aprovar) {
@@ -1104,6 +1207,14 @@ document.addEventListener("click", async (ev) => {
     await carregarTudo();
   }
 
+  if (alvo.dataset.excluirLider) {
+    if (!confirm("Remover este oficial do Comando? As entregas já registradas pra ele continuam no histórico.")) return;
+    alvo.disabled = true;
+    const { error } = await sb.from("lideres")
+      .delete().eq("id", alvo.dataset.excluirLider);
+    if (error) { alert("Não consegui remover. Tente de novo."); alvo.disabled = false; return; }
+    await carregarTudo();
+  }
 });
 
 async function copiarTexto(texto, idOk, mensagem) {
@@ -1123,7 +1234,7 @@ async function copiarTexto(texto, idOk, mensagem) {
 // Copiar resumo pro Discord
 el("btn-copiar-resumo").addEventListener("click", async () => {
   const semana = semanaAtual();
-  const aprovados = estado.todosPerfis.filter(p => p.approved);
+  const aprovados = estado.todosPerfis.filter(p => p.approved && p.role !== "admin");
   const porMembro = new Map();
   for (const p of aprovados) porMembro.set(p.id, []);
   for (const e of estado.todasEntregas) {
@@ -1136,6 +1247,20 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
     texto += `🎯 Meta por membro: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira}\n`;
   }
   texto += `📦 Total do clã (aprovado): ⛽ ${totalCla.gasolina} · 🧪 ${totalCla.sulfur} · 🪵 ${totalCla.madeira}\n`;
+  const porLiderDiscord = new Map();
+  for (const e of estado.todasEntregas) {
+    if (statusEntrega(e) !== "aprovada") continue;
+    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem Comando informado";
+    if (!porLiderDiscord.has(nome)) porLiderDiscord.set(nome, []);
+    porLiderDiscord.get(nome).push(e);
+  }
+  if (porLiderDiscord.size) {
+    texto += `👑 Recebido pelo Comando:\n`;
+    for (const [nome, lista] of porLiderDiscord) {
+      const t = somarEntregas(lista);
+      texto += `• ${nome}: ⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}\n`;
+    }
+  }
   const pendentesDiscord = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
   if (pendentesDiscord) texto += `⏳ ${pendentesDiscord} entrega(s) aguardando confirmação do Comando.\n`;
   texto += `\n`;
@@ -1169,7 +1294,7 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
 // Copiar cobrança pro WhatsApp
 el("btn-copiar-cobranca").addEventListener("click", async () => {
   const semana = semanaAtual();
-  const aprovados = estado.todosPerfis.filter(p => p.approved);
+  const aprovados = estado.todosPerfis.filter(p => p.approved && p.role !== "admin");
   const porMembro = new Map(aprovados.map(p => [p.id, []]));
   for (const e of estado.todasEntregas) {
     if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
