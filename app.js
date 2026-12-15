@@ -454,10 +454,10 @@ async function carregarTudo() {
 
 function montarAbas(admin) {
   // O Comando (admin) recebe e aprova — não entrega meta.
-  // Por isso a aba Registrar não aparece pra conta admin.
+  // Por isso Registrar e Meu histórico não aparecem pra conta admin.
   const abas = [
     ...(admin ? [] : [{ id: "painel-registrar", rotulo: "Registrar", icone: "📝", grupo: "Farm" }]),
-    { id: "painel-historico", rotulo: "Meu histórico", icone: "🗂️", grupo: "Farm" },
+    ...(admin ? [] : [{ id: "painel-historico", rotulo: "Meu histórico", icone: "🗂️", grupo: "Farm" }]),
     { id: "painel-ranking", rotulo: "Ranking", icone: "🏆", grupo: "Farm" },
     { id: "painel-semanas", rotulo: "Semanas anteriores", icone: "📅", grupo: "Farm" }
   ];
