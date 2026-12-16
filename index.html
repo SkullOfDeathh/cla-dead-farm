@@ -2,88 +2,311 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070708">
 <title>Clã Dead — Farm | Skull of Death · Oxide Mobile</title>
-<meta name="robots" content="noindex">
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #070708;
-    color: #f2f2f2;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    text-align: center;
-    padding: 24px;
-    position: relative;
-    overflow: hidden;
-  }
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    background: url("capa.jpg") center / cover no-repeat;
-    filter: blur(18px) brightness(0.45) saturate(1.2);
-    z-index: 0;
-  }
-  body::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    background: linear-gradient(rgba(7,7,8,0.3), rgba(7,7,8,0.7));
-    z-index: 0;
-  }
-  .cartao {
-    position: relative;
-    z-index: 1;
-    max-width: 420px;
-  }
-  .caveira { width: 110px; filter: drop-shadow(0 0 18px rgba(224,30,38,0.55)); }
-  h1 {
-    font-size: 2rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    margin: 16px 0 4px;
-    text-shadow: 0 2px 14px rgba(0,0,0,0.8);
-  }
-  h1 span { color: #ff2e35; }
-  .sub {
-    color: #cfcfcf;
-    font-size: 0.8rem;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    margin-bottom: 28px;
-  }
-  .aviso {
-    background: rgba(10,10,12,0.82);
-    border: 1px solid rgba(255,46,53,0.4);
-    border-radius: 16px;
-    padding: 22px 20px;
-    box-shadow: 0 0 24px rgba(224,30,38,0.18);
-  }
-  .aviso .titulo { font-size: 1.15rem; font-weight: 800; margin-bottom: 8px; }
-  .aviso p { color: #d8d8d8; line-height: 1.55; font-size: 0.98rem; }
-  .rodape {
-    margin-top: 26px;
-    color: #9a9a9a;
-    font-size: 0.78rem;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-  }
-</style>
+<meta name="description" content="Controle de farm do Clã Dead (Skull of Death) no Oxide Mobile: registre entregas de Gasolina, Sulfur e Madeira e acompanhe a meta da semana.">
+<meta property="og:title" content="Clã Dead — Controle de Farm">
+<meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
+<meta property="og:image" content="capa.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css?v=15">
 </head>
-<body>
-  <main class="cartao">
-    <img class="caveira" src="logo.png" alt="Clã Dead — Skull of Death">
-    <h1>Clã <span>Dead</span></h1>
-    <p class="sub">Skull of Death · Oxide Mobile</p>
-    <div class="aviso">
-      <p class="titulo">Site temporariamente fora do ar 💀</p>
-      <p>O farm do clã está pausado por aqui no momento. Volta em breve — fica de olho nos avisos do Comando.</p>
+<body class="login-ativo">
+
+<header class="topo">
+  <button id="btn-menu" class="btn-menu oculto" type="button" aria-label="Abrir menu" aria-expanded="false">☰<span id="menu-badge" class="menu-badge oculto"></span></button>
+  <div class="marca">
+    <img class="logo-cla" src="logo.png" alt="Caveira Skull of Death">
+    <div>
+      <h1>CLÃ <span>DEAD</span></h1>
+      <p class="subtitulo">Skull of Death · <span class="oxide">Oxide Mobile</span></p>
     </div>
-    <p class="rodape">Farm com disciplina</p>
-  </main>
+  </div>
+  <button id="btn-sair" class="btn-sair oculto" type="button">Sair</button>
+</header>
+
+<!-- Menu lateral (☰): puxa as abas do site -->
+<div id="menu-fundo" class="menu-fundo oculto"></div>
+<nav id="menu-lateral" class="menu-lateral" aria-label="Menu do site">
+  <div class="menu-cabecalho">
+    <span>💀 CLÃ DEAD</span>
+    <button id="btn-fechar-menu" class="btn-fechar-menu" type="button" aria-label="Fechar menu">✕</button>
+  </div>
+  <div id="abas-app" class="menu-itens"></div>
+</nav>
+
+<main>
+  <!-- Aviso de configuração pendente -->
+  <section id="aviso-config" class="cartao aviso oculto">
+    <h2>Site quase pronto ⚙️</h2>
+    <p>Falta ligar o site ao banco de dados: abra o arquivo <strong>config.js</strong> e cole a URL e a chave “anon” do seu projeto Supabase (o passo a passo está no README).</p>
+  </section>
+
+  <!-- ============ LOGIN / CRIAR CONTA ============ -->
+  <section id="tela-auth" class="oculto">
+    <div class="capa-texto-login">
+      <p class="slogan">Farm com <span>disciplina</span> 💀</p>
+      <p class="oxide-tag">Oxide Mobile</p>
+    </div>
+    <div class="cartao">
+      <div class="abas-auth" role="tablist">
+        <button id="aba-login" class="aba ativa" type="button">Entrar</button>
+        <button id="aba-cadastro" class="aba" type="button">Criar conta</button>
+      </div>
+
+      <form id="form-login" novalidate>
+        <label for="login-email">E-mail</label>
+        <input id="login-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
+        <label for="login-senha">Senha</label>
+        <div class="campo-senha">
+          <input id="login-senha" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+          <button class="btn-olho" type="button" data-alvo="login-senha" aria-label="Mostrar senha">👁️</button>
+        </div>
+        <button class="btn btn-primario btn-grande" type="submit">Entrar</button>
+        <p class="msg-erro" id="erro-login" role="alert"></p>
+        <button class="link-esqueci" id="btn-esqueci" type="button">Esqueci minha senha</button>
+      </form>
+
+      <form id="form-recuperar" class="oculto" novalidate>
+        <p class="dica">Digite seu e-mail e enviamos um link pra você criar uma senha nova.</p>
+        <label for="rec-email">E-mail</label>
+        <input id="rec-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
+        <button class="btn btn-primario btn-grande" type="submit">Enviar link de recuperação</button>
+        <p class="msg-erro" id="erro-recuperar" role="alert"></p>
+        <p class="msg-ok" id="ok-recuperar" role="status"></p>
+        <button class="link-esqueci" id="btn-voltar-login" type="button">Voltar pra tela de entrar</button>
+      </form>
+
+      <form id="form-nova-senha" class="oculto" novalidate>
+        <p class="dica">Crie sua senha nova (mínimo 6 caracteres).</p>
+        <label for="nova-senha">Nova senha</label>
+        <div class="campo-senha">
+          <input id="nova-senha" type="password" autocomplete="new-password" placeholder="Nova senha" minlength="6" required>
+          <button class="btn-olho" type="button" data-alvo="nova-senha" aria-label="Mostrar senha">👁️</button>
+        </div>
+        <button class="btn btn-primario btn-grande" type="submit">Salvar nova senha</button>
+        <p class="msg-erro" id="erro-nova-senha" role="alert"></p>
+        <p class="msg-ok" id="ok-nova-senha" role="status"></p>
+      </form>
+
+      <form id="form-cadastro" class="oculto" novalidate>
+        <label for="cad-nome">Seu nome no clã</label>
+        <input id="cad-nome" type="text" autocomplete="nickname" placeholder="Ex.: 4Alvs" maxlength="40" required>
+        <label for="cad-email">E-mail</label>
+        <input id="cad-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
+        <label for="cad-senha">Senha (mínimo 6 caracteres)</label>
+        <div class="campo-senha">
+          <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="6" required>
+          <button class="btn-olho" type="button" data-alvo="cad-senha" aria-label="Mostrar senha">👁️</button>
+        </div>
+        <button class="btn btn-primario btn-grande" type="submit">Criar conta</button>
+        <p class="dica">Depois de criar, o Comando precisa aprovar seu acesso.</p>
+        <p class="msg-erro" id="erro-cadastro" role="alert"></p>
+        <p class="msg-ok" id="ok-cadastro" role="status"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ AGUARDANDO APROVAÇÃO ============ -->
+  <section id="tela-pendente" class="oculto">
+    <div class="cartao centro">
+      <p class="icone-grande">⏳</p>
+      <h2>Aguardando aprovação</h2>
+      <p>Sua conta foi criada, <strong id="pendente-nome"></strong>. Assim que o Comando aprovar seu acesso, você já pode registrar suas entregas aqui.</p>
+      <button id="btn-atualizar-pendente" class="btn btn-primario btn-grande" type="button">Verificar de novo</button>
+    </div>
+  </section>
+
+  <!-- ============ ÁREA DO MEMBRO / ADMIN ============ -->
+  <section id="tela-app" class="oculto">
+    <div class="cartao cabecalho-semana">
+      <div>
+        <p class="rotulo">Semana atual</p>
+        <p class="semana" id="texto-semana">—</p>
+      </div>
+      <div class="usuario-box">
+        <p class="rotulo">Você</p>
+        <p class="usuario" id="texto-usuario">—</p>
+      </div>
+    </div>
+
+    <p class="secao-atual" id="secao-atual"></p>
+
+    <!-- Registrar entrega -->
+    <div id="painel-registrar" class="painel">
+      <div class="cartao">
+        <h2>Registrar entrega</h2>
+        <form id="form-entrega" novalidate>
+          <div class="recursos-form">
+            <div class="campo-recurso">
+              <label for="ent-gasolina">⛽ Gasolina</label>
+              <input id="ent-gasolina" type="number" inputmode="numeric" min="0" step="1" value="0">
+            </div>
+            <div class="campo-recurso">
+              <label for="ent-sulfur">🧪 Sulfur</label>
+              <input id="ent-sulfur" type="number" inputmode="numeric" min="0" step="1" value="0">
+            </div>
+            <div class="campo-recurso">
+              <label for="ent-madeira">🪵 Madeira</label>
+              <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
+            </div>
+          </div>
+          <label for="ent-lider">Entregue para qual Comando?</label>
+          <select id="ent-lider" required>
+            <option value="">Selecione o Comando…</option>
+          </select>
+          <p class="dica oculto" id="editando-aviso"></p>
+          <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Enviar entrega</button>
+          <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-edicao">Cancelar edição</button>
+          <p class="msg-erro" id="erro-entrega" role="alert"></p>
+          <p class="msg-ok" id="ok-entrega" role="status"></p>
+        </form>
+      </div>
+
+      <div class="cartao">
+        <h2>Meu progresso da semana</h2>
+        <div id="meu-progresso"></div>
+      </div>
+    </div>
+
+    <!-- Meu histórico -->
+    <div id="painel-historico" class="painel oculto">
+      <div class="cartao">
+        <h2>Minhas entregas</h2>
+        <div id="meu-historico"></div>
+      </div>
+    </div>
+
+    <!-- Ranking da semana -->
+    <div id="painel-ranking" class="painel oculto">
+      <div class="cartao">
+        <h2>Ranking da semana 🏆</h2>
+        <p class="dica">Quem mais farmou, contando só entregas aprovadas pelo Comando.</p>
+        <div id="ranking-semana"></div>
+      </div>
+    </div>
+
+    <!-- Semanas anteriores -->
+    <div id="painel-semanas" class="painel oculto">
+      <div class="cartao">
+        <h2>Semanas anteriores 📅</h2>
+        <label for="semana-anterior-select">Semana</label>
+        <select id="semana-anterior-select"></select>
+        <div id="semana-anterior-conteudo"></div>
+      </div>
+    </div>
+
+    <!-- Admin: resumo -->
+    <div id="painel-resumo" class="painel oculto">
+      <div class="cartao">
+        <h2>Resumo do clã</h2>
+        <div id="resumo-cla"></div>
+        <button id="btn-copiar-resumo" class="btn btn-secundario btn-grande" type="button">📋 Copiar resumo pro Discord</button>
+        <button id="btn-copiar-cobranca" class="btn btn-secundario btn-grande" type="button">📲 Copiar cobrança pro WhatsApp</button>
+        <p class="msg-ok" id="ok-copiar" role="status"></p>
+      </div>
+      <div class="cartao">
+        <h2>Membros</h2>
+        <div id="tabela-membros"></div>
+      </div>
+    </div>
+
+    <!-- Admin: aprovações -->
+    <div id="painel-aprovacoes" class="painel oculto">
+      <div class="cartao">
+        <h2>Cadastros aguardando aprovação</h2>
+        <div id="lista-pendentes"></div>
+      </div>
+      <div class="cartao">
+        <h2>Membros aprovados</h2>
+        <div id="lista-aprovados"></div>
+      </div>
+    </div>
+
+    <!-- Admin: metas -->
+    <div id="painel-metas" class="painel oculto">
+      <div class="cartao">
+        <h2>Metas da semana (por membro)</h2>
+        <form id="form-metas" novalidate>
+          <div class="recursos-form">
+            <div class="campo-recurso">
+              <label for="meta-gasolina">⛽ Gasolina</label>
+              <input id="meta-gasolina" type="number" inputmode="numeric" min="0" step="1" value="0">
+            </div>
+            <div class="campo-recurso">
+              <label for="meta-sulfur">🧪 Sulfur</label>
+              <input id="meta-sulfur" type="number" inputmode="numeric" min="0" step="1" value="0">
+            </div>
+            <div class="campo-recurso">
+              <label for="meta-madeira">🪵 Madeira</label>
+              <input id="meta-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
+            </div>
+          </div>
+          <button class="btn btn-primario btn-grande" type="submit">Salvar metas</button>
+          <p class="msg-erro" id="erro-metas" role="alert"></p>
+          <p class="msg-ok" id="ok-metas" role="status"></p>
+        </form>
+      </div>
+    </div>
+
+    <!-- Admin: aprovar entregas -->
+    <div id="painel-aprovar-entregas" class="painel oculto">
+      <div class="cartao">
+        <h2>Entregas aguardando confirmação</h2>
+        <p class="dica">Confira com o Comando se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
+        <div id="lista-entregas-pendentes"></div>
+      </div>
+    </div>
+
+    <!-- Admin: comando -->
+    <div id="painel-lideres" class="painel oculto">
+      <div class="cartao">
+        <h2>Comando que recebe entregas</h2>
+        <p class="dica">Cadastre o nick e o cargo de cada oficial. Ao registrar uma entrega, o membro escolhe pra qual Comando entregou.</p>
+        <form id="form-lider" novalidate>
+          <label for="novo-lider">Nick do oficial</label>
+          <input id="novo-lider" type="text" placeholder="Ex.: DEAD OFICIAL" maxlength="40" required>
+          <label for="novo-lider-cargo">Cargo</label>
+          <select id="novo-lider-cargo">
+            <option value="COMANDO">COMANDO</option>
+            <option value="SARGENTO">SARGENTO</option>
+            <option value="1° TENENTE">1° TENENTE</option>
+            <option value="2° TENENTE">2° TENENTE</option>
+            <option value="SUBTENENTE">SUBTENENTE</option>
+            <option value="SOLDADO">SOLDADO</option>
+          </select>
+          <button class="btn btn-primario btn-grande" type="submit">Adicionar ao Comando</button>
+          <p class="msg-erro" id="erro-lider" role="alert"></p>
+          <p class="msg-ok" id="ok-lider" role="status"></p>
+        </form>
+      </div>
+      <div class="cartao">
+        <h2>Comando cadastrado</h2>
+        <div id="lista-lideres"></div>
+      </div>
+    </div>
+
+    <!-- Admin: histórico geral -->
+    <div id="painel-historico-geral" class="painel oculto">
+      <div class="cartao">
+        <h2>Todas as entregas da semana</h2>
+        <div id="historico-geral"></div>
+      </div>
+    </div>
+  </section>
+
+  <p id="carregando" class="carregando">Carregando…</p>
+</main>
+
+  <div id="aviso-ao-vivo" class="aviso-ao-vivo oculto" role="status" aria-live="polite"></div>
+
+<footer>
+  <p>Clã Dead — Skull of Death 💀<br><span class="oxide">OXIDE MOBILE</span> · farm com disciplina</p>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js?v=2"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
