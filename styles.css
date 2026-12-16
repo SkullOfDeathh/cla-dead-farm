@@ -628,3 +628,16 @@ body.login-ativo > footer {
   color: var(--texto-suave);
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
 }
+
+.btn-sugestao-email {
+  margin-top: 8px;
+  background: transparent;
+  color: #ff2e35;
+  border: 1px solid #ff2e35;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-sugestao-email:hover { background: rgba(224, 30, 38, 0.15); }

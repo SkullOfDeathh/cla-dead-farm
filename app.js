@@ -217,12 +217,99 @@ function mostrarTela(id) {
 
 function mensagemErroAuth(erro) {
   const m = (erro && erro.message) || "";
+  const ml = m.toLowerCase();
   if (m.includes("Invalid login credentials")) return "E-mail ou senha incorretos.";
   if (m.includes("User already registered")) return "Esse e-mail já tem conta — sua conta provavelmente já foi criada numa tentativa anterior. Entre com a senha que você definiu.";
   if (m.includes("Password should be at least")) return "A senha precisa ter pelo menos 6 caracteres.";
-  if (m.includes("valid email")) return "Digite um e-mail válido.";
+  if (ml.includes("unable to validate email") || ml.includes("invalid format") || ml.includes("valid email") || ml.includes("email address") && ml.includes("invalid")) return "Esse e-mail não é válido. Confira se digitou certo (ex.: nome@gmail.com).";
   if (m.includes("Email not confirmed")) return "Confirme seu e-mail pelo link que enviamos e tente de novo.";
+  if (ml.includes("rate limit") || ml.includes("over_email_send_rate_limit") || ml.includes("too many")) return "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.";
   return "Algo deu errado. Tente de novo em instantes.";
+}
+
+// ---------- validação de e-mail ----------
+// Domínios comuns digitados errado -> domínio certo
+const DOMINIOS_CORRIGIDOS = {
+  "gmail.con": "gmail.com", "gmial.com": "gmail.com", "gmal.com": "gmail.com",
+  "gmail.com.br": "gmail.com", "googlemail.con": "gmail.com",
+  "hotmail.con": "hotmail.com", "hotmial.com": "hotmail.com", "hotmail.com.br": "hotmail.com",
+  "outlook.con": "outlook.com", "outlok.com": "outlook.com",
+  "yahoo.con": "yahoo.com", "yaho.com": "yahoo.com",
+  "icloud.con": "icloud.com", "live.con": "live.com"
+};
+
+function analisarEmail(email) {
+  const e = (email || "").trim().toLowerCase();
+  if (!e) return { ok: false, mensagem: "Digite seu e-mail." };
+  const formato = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  if (!formato.test(e)) {
+    return { ok: false, mensagem: "Esse e-mail não é válido. Confira se digitou certo (ex.: nome@gmail.com)." };
+  }
+  const [usuario, dominio] = e.split("@");
+  const sugestaoDominio = DOMINIOS_CORRIGIDOS[dominio];
+  if (sugestaoDominio) {
+    return {
+      ok: false,
+      mensagem: `Esse e-mail parece errado: o domínio ${dominio} não existe. Você quis dizer ${usuario}@${sugestaoDominio}?`,
+      sugestao: `${usuario}@${sugestaoDominio}`
+    };
+  }
+  return { ok: true, email: e, dominio };
+}
+
+// Confere se o domínio do e-mail existe (tem MX ou A). Se a consulta
+// falhar (sem rede etc.), não bloqueia: retorna true.
+async function dominioDeEmailExiste(dominio) {
+  const consulta = async (tipo) => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(dominio)}&type=${tipo}`, {
+        headers: { accept: "application/dns-json" }, signal: ctrl.signal
+      });
+      clearTimeout(t);
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { clearTimeout(t); return null; }
+  };
+  const mx = await consulta("MX");
+  if (!mx) return true;
+  if (mx.Status === 3) return false; // NXDOMAIN: domínio não existe
+  if (Array.isArray(mx.Answer) && mx.Answer.length) return true;
+  const a = await consulta("A");
+  if (!a) return true;
+  if (a.Status === 3) return false;
+  return Array.isArray(a.Answer) && a.Answer.length > 0;
+}
+
+// Valida formato + erro de digitação + existência do domínio.
+// Retorna { ok, email } ou { ok:false, mensagem, sugestao? }.
+async function validarEmail(email) {
+  const analise = analisarEmail(email);
+  if (!analise.ok) return analise;
+  const existe = await dominioDeEmailExiste(analise.dominio);
+  if (!existe) {
+    return { ok: false, mensagem: `Esse e-mail não existe: o domínio ${analise.dominio} não foi encontrado. Confira se digitou o e-mail certo.` };
+  }
+  return { ok: true, email: analise.email };
+}
+
+// Mostra o erro de e-mail; se houver sugestão, oferece botão pra corrigir.
+function mostrarErroEmail(elErro, elCampo, resultado) {
+  elErro.textContent = resultado.mensagem;
+  if (resultado.sugestao) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-sugestao-email";
+    btn.textContent = `Usar ${resultado.sugestao}`;
+    btn.addEventListener("click", () => {
+      elCampo.value = resultado.sugestao;
+      elErro.textContent = "";
+      elCampo.focus();
+    });
+    elErro.appendChild(document.createElement("br"));
+    elErro.appendChild(btn);
+  }
 }
 
 // ---------- autenticação ----------
@@ -257,8 +344,9 @@ el("form-recuperar").addEventListener("submit", async (ev) => {
   if (!sb) return;
   el("erro-recuperar").textContent = "";
   el("ok-recuperar").textContent = "";
-  const email = el("rec-email").value.trim();
-  if (!email) { el("erro-recuperar").textContent = "Digite seu e-mail."; return; }
+  const validacao = await validarEmail(el("rec-email").value);
+  if (!validacao.ok) { mostrarErroEmail(el("erro-recuperar"), el("rec-email"), validacao); return; }
+  const email = validacao.email;
   const { error } = await sb.auth.resetPasswordForEmail(email, {
     redirectTo: window.location.origin + window.location.pathname
   });
@@ -296,7 +384,9 @@ el("form-login").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
   el("erro-login").textContent = "";
-  const email = el("login-email").value.trim();
+  const analise = analisarEmail(el("login-email").value);
+  if (!analise.ok) { mostrarErroEmail(el("erro-login"), el("login-email"), analise); return; }
+  const email = analise.email;
   const senha = el("login-senha").value;
   const { error } = await sb.auth.signInWithPassword({ email, password: senha });
   if (error) el("erro-login").textContent = mensagemErroAuth(error);
@@ -308,9 +398,11 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
   el("erro-cadastro").textContent = "";
   el("ok-cadastro").textContent = "";
   const nome = el("cad-nome").value.trim();
-  const email = el("cad-email").value.trim();
   const senha = el("cad-senha").value;
   if (!nome) { el("erro-cadastro").textContent = "Digite seu nome no clã."; return; }
+  const validacao = await validarEmail(el("cad-email").value);
+  if (!validacao.ok) { mostrarErroEmail(el("erro-cadastro"), el("cad-email"), validacao); return; }
+  const email = validacao.email;
   const { data, error } = await sb.auth.signUp({
     email,
     password: senha,
@@ -335,7 +427,7 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
     return;
   }
   if (!data.session) {
-    el("ok-cadastro").textContent = "Conta criada! Confirme seu e-mail pelo link enviado e depois entre aqui. O Comando ainda precisa aprovar seu acesso.";
+    el("ok-cadastro").textContent = "Conta criada! Enviamos um link de confirmação pro seu e-mail — confirme e depois entre aqui (o Comando ainda precisa aprovar seu acesso). Se o e-mail não chegar em alguns minutos, olhe o spam; se você digitou o e-mail errado, crie a conta de novo com o e-mail certo.";
   }
   // Se já veio sessão, o onAuthStateChange leva pra tela de aguardando aprovação.
 });
