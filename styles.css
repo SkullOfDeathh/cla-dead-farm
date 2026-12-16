@@ -641,3 +641,22 @@ body.login-ativo > footer {
   cursor: pointer;
 }
 .btn-sugestao-email:hover { background: rgba(224, 30, 38, 0.15); }
+
+.interruptor { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 700; }
+.interruptor input { width: 20px; height: 20px; accent-color: #e01e26; cursor: pointer; }
+
+textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--borda, #333); background: #101013; color: #f2f2f2; font: inherit; margin: 6px 0 14px; }
+.questao { border: 1px solid #2a2a2e; border-radius: 12px; padding: 14px; margin: 0 0 14px; }
+.questao legend { font-weight: 700; padding: 0 6px; }
+.opcao-prova { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 10px; cursor: pointer; }
+.opcao-prova:hover { background: #17171b; }
+.opcao-prova input { width: 20px; height: 20px; margin-top: 2px; accent-color: #e01e26; flex: none; }
+.resposta-prova { background: #121215; border: 1px solid #26262b; border-radius: 10px; padding: 10px 12px; }
+.ficha-cnc { border-top: 2px solid #e01e26; margin-top: 16px; padding-top: 8px; }
+.acoes-linha { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.resumo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+.resumo-item { background: #121215; border: 1px solid #26262b; border-radius: 12px; padding: 12px; text-align: center; }
+.resumo-item strong { display: block; font-size: 1.5rem; color: #ff2e35; }
+.resumo-item span { font-size: 0.8rem; color: #b9b9c0; }
+.cartao-vaga { margin-bottom: 14px; }
+.subtitulo-secao { margin: 18px 0 8px; }
