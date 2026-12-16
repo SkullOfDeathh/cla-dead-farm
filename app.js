@@ -636,7 +636,8 @@ function atualizarBadge(admin) {
   const badge = el("menu-badge");
   if (!admin) { badge.classList.add("oculto"); return; }
   const entregasPendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
-  const cadastrosPendentes = estado.todosPerfis.filter(p => !p.approved).length;
+  // Só conta cadastro que já confirmou o e-mail (antes disso, não aparece pra aprovação).
+  const cadastrosPendentes = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length;
   const total = entregasPendentes + cadastrosPendentes;
   badge.textContent = total > 99 ? "99+" : String(total);
   badge.classList.toggle("oculto", total === 0);
@@ -715,7 +716,9 @@ function renderizarTudo(admin) {
 
   // --- Admin ---
   const aprovados = estado.todosPerfis.filter(p => p.approved);
-  const pendentes = estado.todosPerfis.filter(p => !p.approved);
+  // Pra aprovação, só quem já confirmou o e-mail.
+  const pendentes = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado);
+  const aguardandoEmail = estado.todosPerfis.filter(p => !p.approved && !p.email_confirmado).length;
 
   const entregasPorMembro = new Map();
   for (const p of aprovados) entregasPorMembro.set(p.id, []);
@@ -821,19 +824,22 @@ function renderizarTudo(admin) {
     </table></div>`
     : `<p class="vazio">Nenhum membro aprovado ainda. Aprove os cadastros na aba Aprovações.</p>`;
 
-  el("lista-pendentes").innerHTML = pendentes.length
+  el("lista-pendentes").innerHTML = (pendentes.length
     ? `<ul class="lista">${pendentes.map(p => `
         <li>
           <div>
             <span class="quem">${escapar(p.display_name)}</span><br>
-            <span class="quando">cadastro em ${formatarDataHora(p.created_at)}</span>
+            <span class="quando">cadastro em ${formatarDataHora(p.created_at)} · e-mail confirmado ✓</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-aprovar" data-aprovar="${p.id}">Aprovar</button>
             <button type="button" class="btn btn-mini btn-reprovar" data-reprovar="${p.id}">Reprovar</button>
           </div>
         </li>`).join("")}</ul>`
-    : `<p class="vazio">Nenhum cadastro aguardando. 🎉</p>`;
+    : `<p class="vazio">Nenhum cadastro aguardando. 🎉</p>`)
+    + (aguardandoEmail
+      ? `<p class="quando">📧 ${aguardandoEmail} cadastro(s) ainda não confirmaram o e-mail — aparecem aqui depois da confirmação.</p>`
+      : "");
 
   el("lista-aprovados").innerHTML = aprovados.length
     ? `<ul class="lista">${aprovados.map(p => `
@@ -1495,7 +1501,11 @@ function eventoAoVivo(tabela, payload) {
     }
   }
   if (tabela === "profiles") {
-    if (payload.eventType === "INSERT" && admin) {
+    // Cadastro novo só vira pendência depois de confirmar o e-mail:
+    // avisa no INSERT já confirmado ou quando a confirmação chega (UPDATE).
+    const anterior = (estado.todosPerfis || []).find(p => p.id === novo.id);
+    const virouPendente = !novo.approved && novo.email_confirmado && !(anterior && anterior.email_confirmado);
+    if (admin && virouPendente && (payload.eventType === "INSERT" || payload.eventType === "UPDATE")) {
       mostrarAviso("🔔 Novo cadastro aguardando aprovação", "painel-aprovacoes");
     }
     if (payload.eventType === "UPDATE" && !admin && novo.id === estado.usuario.id && !estado.perfil?.approved && novo.approved) {
