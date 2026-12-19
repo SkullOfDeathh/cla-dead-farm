@@ -197,6 +197,13 @@ create trigger trg_v29_guard_patente_permissoes
 -- ============================================================
 
 -- Teto por recurso (valor absurdo é erro de digitação ou abuso).
+-- Remove tetos legados por recurso (ex.: madeira <= 300) que conflitam com entregas reais antigas
+alter table public.deliveries drop constraint if exists deliveries_gasolina_check;
+alter table public.deliveries add constraint deliveries_gasolina_check check (gasolina >= 0);
+alter table public.deliveries drop constraint if exists deliveries_sulfur_check;
+alter table public.deliveries add constraint deliveries_sulfur_check check (sulfur >= 0);
+alter table public.deliveries drop constraint if exists deliveries_madeira_check;
+alter table public.deliveries add constraint deliveries_madeira_check check (madeira >= 0);
 alter table public.deliveries drop constraint if exists deliveries_teto_check;
 alter table public.deliveries add constraint deliveries_teto_check
   check (gasolina <= 100000 and sulfur <= 100000 and madeira <= 100000);
