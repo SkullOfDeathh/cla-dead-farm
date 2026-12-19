@@ -10,7 +10,7 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=27">
+<link rel="stylesheet" href="styles.css?v=28">
 </head>
 <body class="login-ativo">
 
@@ -106,11 +106,11 @@
         <input id="cad-nome" type="text" autocomplete="nickname" placeholder="Ex.: 4Alvs" maxlength="40" required>
         <label for="cad-email">E-mail</label>
         <input id="cad-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
-        <label for="cad-codigo">Código de membro (só membros do clã têm)</label>
-        <input id="cad-codigo" type="text" autocomplete="off" placeholder="Ex.: DEAD-ENTRADA-2026" maxlength="40">
+        <label for="cad-codigo">Código de membro</label>
+        <input id="cad-codigo" type="text" autocomplete="off" placeholder="Código de membro" maxlength="40">
         <label for="cad-id-oxide">Seu ID no Oxide (liga sua conta à sua ficha)</label>
         <input id="cad-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40">
-        <p class="dica">Com o código válido, você entra como <strong>membro</strong> (o Comando aprova e você recebe seu número D-001). Sem código, você entra como <strong>seguidor</strong>: acompanha o clã, mas não registra farm.</p>
+        <p class="dica">Sem código, você entra como <strong>seguidor</strong>.</p>
         <label for="cad-senha">Senha (mínimo 6 caracteres)</label>
         <div class="campo-senha">
           <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="6" required>
@@ -319,7 +319,7 @@
         <p class="dica">Só membros do clã devem ter um código ativo. Quem cria conta com código válido entra como membro (aguardando sua aprovação); sem código, entra como seguidor.</p>
         <form id="form-codigo-entrada" novalidate>
           <label for="novo-codigo">Código (vazio = gerar automático)</label>
-          <input id="novo-codigo" type="text" placeholder="Ex.: DEAD-ENTRADA-2026" maxlength="40">
+          <input id="novo-codigo" type="text" placeholder="Código de membro" maxlength="40">
           <label for="novo-codigo-descricao">Descrição</label>
           <input id="novo-codigo-descricao" type="text" placeholder="Ex.: código dos membros atuais" maxlength="120">
           <label for="novo-codigo-usos">Limite de usos (vazio = sem limite)</label>
@@ -448,6 +448,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>
