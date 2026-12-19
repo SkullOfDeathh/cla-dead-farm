@@ -10,7 +10,7 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body class="login-ativo">
 
@@ -41,6 +41,12 @@
   <section id="aviso-convite" class="cartao aviso-convite oculto">
     <h2>⚠️ Código de membro não reconhecido</h2>
     <p>O código informado na criação da conta não foi reconhecido, então você entrou como <strong>seguidor</strong>: pode ver o ranking, as semanas anteriores e o registro oficial, mas ainda não registra farm. Peça o código de membro ao Comando — depois é só avisar que o Comando te passa pra membro aqui no site.</p>
+  </section>
+
+  <!-- Aviso: hoje é dia de evento (farm não obrigatório) -->
+  <section id="aviso-evento" class="cartao aviso-evento oculto">
+    <h2>🎉 Hoje é dia de evento — farm não obrigatório</h2>
+    <p id="aviso-evento-texto">O clã está em outro evento hoje, então o farm de hoje não é obrigatório. O ritmo da semana já desconta esse dia.</p>
   </section>
 
   <!-- Aviso de configuração pendente -->
@@ -349,6 +355,21 @@
           <p class="msg-ok" id="ok-metas" role="status"></p>
         </form>
       </div>
+
+      <div class="cartao">
+        <h2>Dias sem farm (eventos do clã)</h2>
+        <p class="dica">Marque os dias em que o clã estará em outro evento: nesses dias o farm <strong>não é obrigatório</strong>, o site avisa os membros e o ritmo da semana desconta o dia.</p>
+        <form id="form-dia-sem-farm" novalidate>
+          <label for="dia-sem-farm-data">Dia do evento</label>
+          <input id="dia-sem-farm-data" type="date" required>
+          <label for="dia-sem-farm-motivo">Motivo (opcional)</label>
+          <input id="dia-sem-farm-motivo" type="text" placeholder="Ex.: guerra de clãs, evento do Oxide…" maxlength="120">
+          <button class="btn btn-primario btn-grande" type="submit">Marcar dia sem farm</button>
+          <p class="msg-erro" id="erro-dia-sem-farm" role="alert"></p>
+          <p class="msg-ok" id="ok-dia-sem-farm" role="status"></p>
+        </form>
+        <div id="lista-dias-sem-farm"></div>
+      </div>
     </div>
 
     <!-- Admin: aprovar entregas -->
@@ -426,6 +447,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

@@ -713,3 +713,7 @@ body.login-ativo > footer {
 .aviso-convite { border: 1px solid #b45309; background: #2a1503; }
 .aviso-convite h2 { color: #fbbf24; }
 .btn-confirmar-exclusao { background: #dc2626 !important; color: #fff !important; border-color: #dc2626 !important; }
+
+/* v21: dia sem farm (evento) */
+.aviso-evento { border: 1px solid #15803d; background: #052e16; }
+.aviso-evento h2 { color: #4ade80; }

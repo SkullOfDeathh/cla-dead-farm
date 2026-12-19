@@ -137,6 +137,31 @@ function semanaAtual() {
   };
 }
 
+// ---------- dias sem farm (eventos do clã) ----------
+
+async function carregarDiasSemFarm() {
+  const { data, error } = await sb
+    .from("dias_sem_farm")
+    .select("*")
+    .order("data", { ascending: true });
+  if (error) { console.error(error); return []; }
+  return data || [];
+}
+function diaSemFarmHoje() {
+  const hoje = dataISO(new Date());
+  return (estado.diasSemFarm || []).find(d => d.data === hoje) || null;
+}
+function diasFarmRestantes() {
+  const marcados = new Set((estado.diasSemFarm || []).map(d => d.data));
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const sabado = new Date(hoje); sabado.setDate(sabado.getDate() + (6 - hoje.getDay()));
+  let total = 0;
+  for (const d = new Date(hoje); d <= sabado; d.setDate(d.getDate() + 1)) {
+    if (!marcados.has(dataISO(d))) total++;
+  }
+  return total;
+}
+
 function formatarDataHora(iso) {
   return new Date(iso).toLocaleString("pt-BR", {
     day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
@@ -560,6 +585,7 @@ async function carregarTudo() {
 
     const admin = estado.perfil.role === "admin";
     estado.metas = await carregarMetas(semana);
+    estado.diasSemFarm = await carregarDiasSemFarm();
     const { data: lideres, error: erroLideres } = await sb
       .from("lideres")
       .select("*")
@@ -771,6 +797,14 @@ function opcoesPatentesPorNome(selecionada = "COMANDO") {
 
 function renderizarTudo(admin) {
   el("aviso-convite").classList.toggle("oculto", estado.perfil?.convite_status !== "invalido");
+  const eventoHoje = diaSemFarmHoje();
+  el("aviso-evento").classList.toggle("oculto", !eventoHoje);
+  if (eventoHoje) {
+    el("aviso-evento-texto").textContent = eventoHoje.motivo
+      ? `Motivo: ${eventoHoje.motivo}. O farm de hoje não é obrigatório e o ritmo da semana já desconta esse dia.`
+      : "O clã está em outro evento hoje, então o farm de hoje não é obrigatório. O ritmo da semana já desconta esse dia.";
+  }
+  renderizarDiasSemFarm();
   const selNovoLider = el("novo-lider-cargo");
   if (selNovoLider) selNovoLider.innerHTML = opcoesPatentesPorNome(selNovoLider.value || "COMANDO");
   renderizarRegistro(admin || temAlgumaPermissao(["membros_gerenciar", "membros_patentes"]));
@@ -790,10 +824,17 @@ function renderizarTudo(admin) {
   const meuTotal = somarEntregas(estado.minhasEntregas);
   const meuPendente = somarPendentes(estado.minhasEntregas);
   const temPendente = meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira > 0;
+  const faltaGasolina = estado.metas ? Math.max((estado.metas.gasolina || 0) - meuTotal.gasolina, 0) : 0;
+  const diasFarm = diasFarmRestantes();
+  const linhaRitmo = estado.metas && faltaGasolina > 0
+    ? (diasFarm > 0
+      ? `<p class="dica">📅 Ritmo: ⛽ ${Math.ceil(faltaGasolina / diasFarm)} de Gasolina por dia de farm · ${diasFarm} dia(s) de farm restantes (dias de evento não contam)</p>`
+      : `<p class="dica">📅 Não restam dias de farm nesta semana (dias de evento não contam).</p>`)
+    : "";
   el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas) +
     (temPendente
       ? `<p class="dica">⏳ Aguardando confirmação do Comando: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
-      : "");
+      : "") + linhaRitmo;
 
   // Meu histórico
   el("meu-historico").innerHTML = estado.minhasEntregas.length
@@ -1756,6 +1797,48 @@ el("form-codigo-entrada").addEventListener("submit", async (ev) => {
   await carregarTudo();
 });
 
+function renderizarDiasSemFarm() {
+  const lista = el("lista-dias-sem-farm");
+  if (!lista) return;
+  const dias = estado.diasSemFarm || [];
+  lista.innerHTML = dias.length
+    ? `<ul class="lista">${dias.map(d => `
+        <li>
+          <div>
+            <span class="valores">🎉 ${formatarDataCurta(d.data)}</span><br>
+            <span class="quando">${d.motivo ? escapar(d.motivo) : "Dia de evento — farm não obrigatório"}</span>
+          </div>
+          <div class="acoes">
+            <button type="button" class="btn btn-mini btn-remover" data-excluir-dia-sem-farm="${d.data}">Remover</button>
+          </div>
+        </li>`).join("")}</ul>`
+    : `<p class="vazio">Nenhum dia sem farm marcado.</p>`;
+}
+
+el("form-dia-sem-farm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!sb) return;
+  el("erro-dia-sem-farm").textContent = "";
+  el("ok-dia-sem-farm").textContent = "";
+  const data = el("dia-sem-farm-data").value;
+  const motivo = el("dia-sem-farm-motivo").value.trim() || null;
+  if (!data) { el("erro-dia-sem-farm").textContent = "Escolha o dia do evento."; return; }
+  const btn = ev.target.querySelector("button[type=submit]");
+  btn.disabled = true;
+  const { error } = await sb.from("dias_sem_farm").insert({ data, motivo });
+  btn.disabled = false;
+  if (error) {
+    el("erro-dia-sem-farm").textContent = error.code === "23505"
+      ? "Esse dia já está marcado como dia sem farm."
+      : "Não consegui marcar o dia. Tente de novo.";
+    console.error(error);
+    return;
+  }
+  el("dia-sem-farm-motivo").value = "";
+  await carregarTudo();
+  el("ok-dia-sem-farm").textContent = `Dia ${formatarDataCurta(data)} marcado: farm não obrigatório 🎉`;
+});
+
 el("form-metas").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
@@ -1860,7 +1943,7 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm]");
   if (!alvo) return;
 
   if (alvo.dataset.carteirinha) {
@@ -1981,6 +2064,14 @@ document.addEventListener("click", async (ev) => {
     }
     await carregarTudo();
     alert("Entrega excluída ✅");
+  }
+
+  if (alvo.dataset.excluirDiaSemFarm) {
+    alvo.disabled = true;
+    const { error } = await sb.from("dias_sem_farm").delete().eq("data", alvo.dataset.excluirDiaSemFarm);
+    if (error) { alert("Não consegui remover o dia sem farm. Tente de novo."); alvo.disabled = false; return; }
+    await carregarTudo();
+    return;
   }
 
   if (alvo.dataset.aprovarEntrega) {
@@ -2139,11 +2230,12 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   for (const e of estado.todasEntregas) {
     if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
   }
-  const diaSemana = new Date().getDay(); // 0 = domingo ... 6 = sábado
-  const diasRestantes = 6 - diaSemana;
-  const prazo = diasRestantes === 0
-    ? "⏰ *A semana fecha HOJE (sábado)!*"
-    : `⏰ A semana fecha sábado — faltam ${diasRestantes} dia(s).`;
+  const diasFarm = diasFarmRestantes();
+  const eventoHoje = diaSemFarmHoje();
+  const prazo = (eventoHoje ? `🎉 *Hoje é dia de evento${eventoHoje.motivo ? ` (${eventoHoje.motivo})` : ""} — farm não obrigatório!*\n` : "") +
+    (diasFarm === 0
+      ? "⏰ *A semana fecha HOJE (sábado)!*"
+      : `⏰ A semana fecha sábado — restam ${diasFarm} dia(s) de farm.`);
 
   let texto = `💀 *CLÃ DEAD — FARM DA SEMANA* (${semana.texto})\n${prazo}\n`;
   if (estado.metas) {
@@ -2163,7 +2255,9 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
         .filter(x => x.falta > 0)
         .map(x => `${x.r.emoji} ${x.falta}`)
         .join(" · ");
-      devendo.push(`⚠️ ${nomeComCargo} — falta ${faltas}`);
+      const faltaG = Math.max((estado.metas.gasolina || 0) - (total.gasolina || 0), 0);
+      const ritmo = diasFarm > 0 && faltaG > 0 ? ` (⛽ ${Math.ceil(faltaG / diasFarm)}/dia de farm)` : "";
+      devendo.push(`⚠️ ${nomeComCargo} — falta ${faltas}${ritmo}`);
     } else {
       devendo.push(`• ${nomeComCargo} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
     }
@@ -2303,6 +2397,7 @@ function iniciarAoVivo() {
     .on("postgres_changes", { event: "*", schema: "public", table: "registros_membros" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
     .on("postgres_changes", { event: "*", schema: "public", table: "patentes" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
     .on("postgres_changes", { event: "*", schema: "public", table: "patente_permissoes" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "dias_sem_farm" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
     .subscribe();
 }
 
