@@ -141,7 +141,8 @@ insert into public.registros_membros (numero, nome, nick_oxide, id_oxide, idade,
 values (910, 'QA FICHA', 'QA.A', 'QA-ID-A', 33, 'segredo qa', 'ativo'),
        (911, '   ', '  ', null, null, '', 'saiu'),
        (912, 'QA SEM ID 1', '', null, null, '', 'em_teste'),
-       (913, 'QA SEM ID 2', '', null, null, '', 'em_teste')
+       (913, 'QA SEM ID 2', '', null, null, '', 'em_teste'),
+       (915, 'QA.LIDER', '', null, null, '', 'ativo')
 on conflict (numero) do nothing;
 
 -- ---------- R-REG-2 (BUG-6): nome em branco exibe "A identificar" ----------
