@@ -139,9 +139,9 @@ update public.profiles set approved = true,
 -- Fichas: 910 do QA.A | 911 nome em branco (BUG-6) | 912/913 sem ID (dois null ok)
 insert into public.registros_membros (numero, nome, nick_oxide, id_oxide, idade, observacao, status)
 values (910, 'QA FICHA', 'QA.A', 'QA-ID-A', 33, 'segredo qa', 'ativo'),
-       (911, '   ', '  ', null, null, null, 'saiu'),
-       (912, 'QA SEM ID 1', null, null, null, null, 'em_teste'),
-       (913, 'QA SEM ID 2', null, null, null, null, 'em_teste')
+       (911, '   ', '  ', null, null, '', 'saiu'),
+       (912, 'QA SEM ID 1', null, null, null, '', 'em_teste'),
+       (913, 'QA SEM ID 2', null, null, null, '', 'em_teste')
 on conflict (numero) do nothing;
 
 -- ---------- R-REG-2 (BUG-6): nome em branco exibe "A identificar" ----------
@@ -160,8 +160,8 @@ end $$;
 do $$
 begin
   begin
-    insert into public.registros_membros (numero, nome, id_oxide, status)
-    values (914, 'QA DUP', ' qa-id-a ', 'em_teste');
+    insert into public.registros_membros (numero, nome, id_oxide, observacao, status)
+    values (914, 'QA DUP', ' qa-id-a ', '', 'em_teste');
     raise exception 'SMOKE FALHOU: ficha com ID duplicado (case/trim) foi aceita';
   exception when unique_violation then
     raise notice 'SMOKE OK: R-REG-3 ID de ficha duplicado bloqueado pelo índice';
