@@ -1574,21 +1574,21 @@ function renderizarTudo(admin) {
   const diasFarm = diasFarmRestantes();
   const linhaRitmo = estado.metas && faltaGasolina > 0
     ? (diasFarm > 0
-      ? `<p class="dica">📅 Ritmo: ⛽ ${Math.ceil(faltaGasolina / diasFarm)}/dia · ${diasFarm === 1 ? "resta 1 dia" : `restam ${diasFarm} dias`} de farm</p>`
+      ? `<p class="dica">📅 Ritmo: <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${Math.ceil(faltaGasolina / diasFarm)}/dia · ${diasFarm === 1 ? "resta 1 dia" : `restam ${diasFarm} dias`} de farm</p>`
       : `<p class="dica">📅 Não restam dias de farm nesta semana (dias de evento não contam).</p>`)
     : "";
   el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas, meuPendente) +
     (temPendente
-      ? `<p class="dica">⏳ Aguardando aprovação do Comando: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
+      ? `<p class="dica">⏳ Aguardando aprovação do Comando: <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${meuPendente.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${meuPendente.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${meuPendente.madeira} (ainda não conta pra meta)</p>`
       : "") + linhaRitmo;
 
   // Resumo rápido no topo do Registrar + dica de ID faltando
   const resumoRapido = el("resumo-rapido");
   if (resumoRapido) {
     if (estado.metas) {
-      const ritmo = diasFarm > 0 && faltaGasolina > 0 ? ` · ritmo ⛽ ${Math.ceil(faltaGasolina / diasFarm)}/dia` : "";
+      const ritmo = diasFarm > 0 && faltaGasolina > 0 ? ` · ritmo <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${Math.ceil(faltaGasolina / diasFarm)}/dia` : "";
       const aguardando = temPendente ? ` · ⏳ ${meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira} aguardando` : "";
-      resumoRapido.textContent = `⛽ ${meuTotal.gasolina} de ${estado.metas.gasolina || 0} · falta ${faltaGasolina}${ritmo}${aguardando} — ver progresso ›`;
+      resumoRapido.innerHTML = `<img class="icone-recurso" src="icone-gasolina.png" alt=""> ${meuTotal.gasolina} de ${estado.metas.gasolina || 0} · falta ${faltaGasolina}${ritmo}${aguardando} — ver progresso ›`;
       resumoRapido.classList.remove("oculto");
     } else resumoRapido.classList.add("oculto");
   }
@@ -1605,7 +1605,7 @@ function renderizarTudo(admin) {
     ? `<ul class="lista">${estado.minhasEntregas.map(e => `
         <li>
           <div>
-            <span class="valores">⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+            <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
             <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
           </div>
           <div class="acoes">
@@ -1680,7 +1680,7 @@ function renderizarTudo(admin) {
     <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
       const t = somarEntregas(lista);
       return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
-        <span class="valores">⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}</span></div></li>`;
+        <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${t.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${t.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${t.madeira}</span></div></li>`;
     }).join("")}</ul>` : ""}`;
 
   // Entregas aguardando aprovação
@@ -1690,7 +1690,7 @@ function renderizarTudo(admin) {
         <li>
           <div>
             <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span><br>
+            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span><br>
             <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
           </div>
           <div class="acoes">
@@ -1709,7 +1709,7 @@ function renderizarTudo(admin) {
         <li>
           <div>
             <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> <span class="status status-andamento">semana de ${rotuloSemanaDe(e.created_at)}</span><br>
+            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> <span class="status status-andamento">semana de ${rotuloSemanaDe(e.created_at)}</span><br>
             <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
           </div>
           <div class="acoes">
@@ -1751,7 +1751,7 @@ function renderizarTudo(admin) {
   el("tabela-membros").innerHTML = membrosFarm.length ? `
     <div class="tabela-wrap"><table>
       <thead><tr>
-        <th>Membro</th><th>⛽ Gasolina</th><th>🧪 Sulfur</th><th>🪵 Madeira</th><th>Progresso</th><th>Status</th>
+        <th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira</th><th>Progresso</th><th>Status</th>
       </tr></thead>
       <tbody>
         ${linhasMembros.map(l => `
@@ -1869,7 +1869,7 @@ function renderizarTudo(admin) {
         <li>
           <div>
             <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
             <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
           </div>
           ${temPermissao("farm_aprovar_entregas") ? `<div class="acoes">
@@ -2455,7 +2455,7 @@ function renderizarSemanaAnterior(admin) {
       <h3 class="subtitulo-secao">Minhas entregas</h3>
       ${entregas.length ? `<ul class="lista">${entregas.map(e => `
         <li><div>
-          <span class="valores">⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+          <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
           <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
         </div></li>`).join("")}</ul>`
       : `<p class="vazio">Nenhuma entrega sua nessa semana.</p>`}`;
@@ -2481,7 +2481,7 @@ function renderizarSemanaAnterior(admin) {
     </div>
     ${metas ? `<p class="dica">Meta daquela semana: ⛽ ${metas.gasolina} · 🧪 ${metas.sulfur} · 🪵 ${metas.madeira} por membro.</p>` : `<p class="dica">Naquela semana não havia meta definida.</p>`}
     <div class="tabela-wrap"><table>
-      <thead><tr><th>Membro</th><th>⛽ Gasolina</th><th>🧪 Sulfur</th><th>🪵 Madeira</th><th>Progresso</th><th>Status</th></tr></thead>
+      <thead><tr><th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira</th><th>Progresso</th><th>Status</th></tr></thead>
       <tbody>
         ${aprovados.map(p => {
           const total = somarEntregas(porMembro.get(p.id) || []);
@@ -2505,7 +2505,7 @@ function renderizarSemanaAnterior(admin) {
     ${entregas.length ? `<ul class="lista">${entregas.map(e => `
       <li><div>
         <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
-        <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+        <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
         <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
       </div></li>`).join("")}</ul>`
     : `<p class="vazio">Nenhuma entrega registrada nessa semana.</p>`}`;

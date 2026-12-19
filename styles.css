@@ -338,10 +338,11 @@ select {
 
 .recursos-form {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 .campo-recurso {
+  min-width: 0;
   background: rgba(16, 16, 18, 0.55);
   border: 1px solid var(--borda-fraca);
   border-radius: var(--raio);
@@ -587,7 +588,7 @@ footer {
 footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0.2em; }
 
 @media (max-width: 420px) {
-  .recursos-form { grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+  .recursos-form { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
   .campo-recurso { padding: var(--esp-2) 5px 10px; }
   .campo-recurso input { font-size: 1.1rem; padding: var(--esp-3) 6px; }
   .marca h1 { font-size: 1.15rem; }
@@ -1074,11 +1075,12 @@ body.login-ativo > footer {
 
 .chips-recurso {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin-top: var(--esp-2);
 }
 .chip {
+  min-width: 0;
   background: var(--superficie-2);
   color: var(--texto);
   border: 1px solid var(--borda);
