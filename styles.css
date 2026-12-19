@@ -201,7 +201,6 @@ h2, h3 { letter-spacing: 0.04em; text-transform: uppercase; }
   padding: 18px var(--esp-4);
   margin-bottom: 14px;
   box-shadow: var(--sombra-cartao);
-  backdrop-filter: blur(3px);
 }
 .cartao h2 { margin: 0 0 var(--esp-3); font-size: var(--fonte-titulo); line-height: 1.3; }
 .cartao > h2::after {
@@ -1301,3 +1300,8 @@ body.login-ativo > footer {
 .banner-instalar-texto strong { color: var(--texto); }
 .banner-instalar-texto span { color: var(--texto-fraco); font-size: 0.85rem; }
 .banner-instalar .btn { flex: none; }
+
+/* App instalado: sem borrão ao rolar até o topo */
+@media (display-mode: standalone) {
+  html, body { overscroll-behavior-y: none; }
+}
