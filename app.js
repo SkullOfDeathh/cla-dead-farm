@@ -860,11 +860,96 @@ function montarAbas(admin) {
     nav.appendChild(btn);
   });
   estado.abasAtuais = abas;
+  montarBarraInferior(admin);
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   el(abaInicial).classList.remove("oculto");
   const abaAtual = abas.find(a => a.id === abaInicial);
   el("secao-atual").textContent = abaAtual ? `${abaAtual.icone} ${abaAtual.rotulo}` : "";
   atualizarBadge(admin);
+}
+
+// ---------- v46: barra inferior + bento da semana ----------
+
+function montarBarraInferior(admin) {
+  const barra = el("barra-inferior");
+  const ehSeguidor = estado.perfil?.tipo_acesso === "seguidor";
+  if (ehSeguidor) { barra.classList.add("oculto"); return; }
+  const itens = [
+    { painel: "painel-ranking", rotulo: "Início", icone: "🏠" },
+    ...(admin ? [] : [{ painel: "painel-registrar", rotulo: "Registrar", icone: "📝" }]),
+    ...(ehLideranca() ? [{ painel: "painel-lideranca", rotulo: "Liderança", icone: "🛡️" }] : []),
+    { painel: "painel-registro", rotulo: "Registro", icone: "🎖️" },
+    { painel: "", rotulo: "Mais", icone: "☰", mais: true }
+  ];
+  barra.innerHTML = "";
+  for (const item of itens) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "barra-item";
+    btn.dataset.painel = item.painel;
+    btn.innerHTML = `<span class="barra-icone">${item.icone}</span><span>${item.rotulo}</span>${item.mais ? `<span id="barra-badge" class="barra-badge oculto"></span>` : ""}`;
+    btn.addEventListener("click", async () => {
+      if (item.mais) { abrirMenu(); return; }
+      mostrarPainel(item.painel);
+      window.scrollTo(0, 0);
+    });
+    barra.appendChild(btn);
+  }
+  barra.classList.remove("oculto");
+  sincronizarBarraInferior(document.querySelector(".painel:not(.oculto)")?.id || "");
+}
+
+function sincronizarBarraInferior(id) {
+  document.querySelectorAll(".barra-item").forEach(b => {
+    b.classList.toggle("ativa", !!id && b.dataset.painel === id);
+  });
+}
+
+function renderizarBento(linhas) {
+  const caixa = el("bento-semana");
+  if (!caixa) return;
+  const admin = estado.perfil?.role === "admin";
+  const metas = estado.metas;
+  if (admin) {
+    const pendEntregas = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
+    const pendCadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length;
+    const ativos = linhas.length;
+    const media = metas && ativos ? Math.round(linhas.reduce((s, l) => s + l.prog.pct, 0) / ativos) : 0;
+    caixa.innerHTML = `
+      <div class="bento">
+        <div class="cartao cartao-destaque bento-heroi">
+          <span class="anel ${media >= 100 ? "status-completo" : media > 0 ? "status-andamento" : "status-nao-iniciou"}" style="--pct:${Math.min(100, media)}" role="img" aria-label="${media}% da meta do clã"><span class="anel-centro">${media}%</span></span>
+          <div class="bento-heroi-textos">
+            <p class="rotulo">Semana do clã</p>
+            <p class="bento-falta">${metas ? `Meta: ⛽ ${metas.gasolina} · 🧪 ${metas.sulfur} · 🪵 ${metas.madeira} por membro` : "Sem meta definida nesta semana."}</p>
+          </div>
+        </div>
+        <div class="cartao bento-mini"><span class="bento-numero">${ativos}</span><span class="bento-legenda">membros no farm</span></div>
+        <div class="cartao bento-mini"><span class="bento-numero">${pendEntregas + pendCadastros}</span><span class="bento-legenda">pendências do Comando</span></div>
+      </div>`;
+    return;
+  }
+  const eu = linhas.find(l => l.user_id === estado.usuario.id);
+  const posicao = eu ? linhas.indexOf(eu) + 1 : null;
+  const pendMinhas = (estado.minhasEntregas || []).filter(e => statusEntrega(e) === "pendente").length;
+  const faltaTexto = eu && metas
+    ? RECURSOS.map(r => {
+        const falta = Math.max(0, (metas[r.chave] || 0) - (eu.total[r.chave] || 0));
+        return falta > 0 ? `${r.emoji} faltam ${falta}` : `${r.emoji} ok`;
+      }).join(" · ")
+    : "Sem meta definida nesta semana.";
+  caixa.innerHTML = `
+    <div class="bento">
+      <div class="cartao cartao-destaque bento-heroi">
+        <span class="anel ${eu ? "status-" + eu.prog.status : "status-nao-iniciou"}" style="--pct:${eu ? Math.min(100, eu.prog.pct) : 0}" role="img" aria-label="${eu ? eu.prog.pct : 0}% da sua meta"><span class="anel-centro">${eu ? eu.prog.pct : 0}%</span></span>
+        <div class="bento-heroi-textos">
+          <p class="rotulo">Sua semana</p>
+          <p class="bento-falta">${faltaTexto}</p>
+        </div>
+      </div>
+      <div class="cartao bento-mini"><span class="bento-numero">${posicao ? posicao + "º" : "—"}</span><span class="bento-legenda">sua posição no ranking</span></div>
+      <div class="cartao bento-mini"><span class="bento-numero">${pendMinhas}</span><span class="bento-legenda">entregas aguardando aprovação</span></div>
+    </div>`;
 }
 
 // Mostra um painel e marca a aba correspondente no menu.
@@ -876,6 +961,7 @@ function mostrarPainel(id) {
   estado.abasAtuais.forEach((aba, i) => {
     if (itens[i]) itens[i].classList.toggle("ativa", aba.id === id);
   });
+  sincronizarBarraInferior(id);
   const aba = estado.abasAtuais.find(a => a.id === id);
   el("secao-atual").textContent = aba
     ? `${aba.icone} ${aba.rotulo}`
@@ -892,6 +978,11 @@ function atualizarBadge(admin) {
   const total = entregasPendentes + cadastrosPendentes;
   badge.textContent = total > 99 ? "99+" : String(total);
   badge.classList.toggle("oculto", total === 0);
+  const barraBadge = el("barra-badge");
+  if (barraBadge) {
+    barraBadge.textContent = total > 99 ? "99+" : String(total);
+    barraBadge.classList.toggle("oculto", total === 0);
+  }
   el("btn-menu").setAttribute("aria-label", total ? `Abrir menu (${total} ${total === 1 ? "pendência" : "pendências"})` : "Abrir menu");
   // Bolinha em cada aba do menu, pra saber onde está a novidade.
   const porAba = { "painel-aprovacoes": cadastrosPendentes, "painel-aprovar-entregas": entregasPendentes };
@@ -2262,7 +2353,7 @@ function renderizarRanking() {
         ${estado.metas ? `<div class="ranking-barra" role="img" aria-label="${l.prog.pct}% da meta"><span class="ranking-barra-fill status-${l.prog.status}" style="width:${Math.min(100, l.prog.pct)}%"></span></div>` : ""}
       </div>
       <div class="ranking-pct">
-        ${estado.metas ? `<span class="pct">${l.prog.pct}%</span><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.soma}</span>`}
+        ${estado.metas ? `<span class="anel anel-mini status-${l.prog.status}" style="--pct:${Math.min(100, l.prog.pct)}" role="img" aria-label="${l.prog.pct}% da meta"><span class="anel-centro">${l.prog.pct}%</span></span><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.soma}</span>`}
       </div>
     </li>`;
 
@@ -2272,6 +2363,7 @@ function renderizarRanking() {
       ${podio.map((l, i) => itemHtml(l, i)).join("")}
       ${resto.map((l, i) => itemHtml(l, i + 3)).join("")}
     </ul>`;
+  renderizarBento(linhas);
 }
 
 // ---------- semanas anteriores ----------
