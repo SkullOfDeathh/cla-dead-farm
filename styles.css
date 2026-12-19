@@ -717,3 +717,79 @@ body.login-ativo > footer {
 /* v21: dia sem farm (evento) */
 .aviso-evento { border: 1px solid #15803d; background: #052e16; }
 .aviso-evento h2 { color: #4ade80; }
+
+/* v29: entrega à prova de erro, pendências, registro compacto, realtime */
+.aviso-dados { border: 1px solid #b45309; background: #2a1503; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.aviso-dados p { margin: 0; color: #fbbf24; font-weight: 700; }
+.resumo-rapido {
+  width: 100%; text-align: left; cursor: pointer;
+  background: linear-gradient(90deg, rgba(224,30,38,.22), rgba(224,30,38,.06));
+  border: 1px solid var(--borda-vermelha); border-radius: var(--raio);
+  color: var(--texto); font-weight: 800; font-size: .98rem;
+  padding: 13px 14px; margin-bottom: 12px; min-height: 48px;
+}
+.chips-recurso { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; margin-top: 7px; }
+.chip {
+  background: var(--superficie-2); color: var(--texto); border: 1px solid var(--borda);
+  border-radius: 999px; padding: 7px 10px; font-size: .8rem; font-weight: 800; cursor: pointer; min-height: 36px;
+}
+.chip:active { border-color: var(--vermelho); color: var(--vermelho-vivo); }
+.chip-completar { border-color: var(--borda-vermelha); color: #ffb3b8; }
+.confirmacao-viva {
+  background: #101012; border: 1px solid var(--borda-vermelha); border-radius: 10px;
+  padding: 11px 12px; font-weight: 700; font-size: .95rem; margin: 14px 0 0;
+}
+.cartao-confirmacao {
+  margin-top: 14px; border: 1px solid rgba(47,191,113,.55); background: rgba(47,191,113,.10);
+  border-radius: 10px; padding: 13px 14px; font-weight: 700; color: #bbf7d0;
+}
+.campo-erro { outline: 2px solid #ff2e35 !important; border-color: #ff2e35 !important; }
+.barra { position: relative; }
+.barra-pendente {
+  position: absolute; top: 0; height: 100%;
+  background: repeating-linear-gradient(45deg, rgba(245,179,1,.85) 0 6px, rgba(245,179,1,.35) 6px 12px);
+  border-radius: 999px;
+}
+.passos-sucesso { margin: 8px 0 4px; padding-left: 22px; }
+.passos-sucesso li { margin-bottom: 8px; }
+.checklist-pendente { list-style: none; padding: 0; margin: 14px auto; text-align: left; max-width: 320px; }
+.checklist-pendente li { padding: 7px 0; border-bottom: 1px solid var(--borda); font-weight: 600; }
+.checklist-pendente li:last-child { border-bottom: 0; }
+.pendencia-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  width: 100%; text-align: left; cursor: pointer;
+  background: #101012; border: 1px solid var(--borda); border-radius: 10px;
+  color: var(--texto); font-weight: 700; font-size: .95rem;
+  padding: 12px 13px; margin-bottom: 8px; min-height: 48px;
+}
+.pendencia-item:active { border-color: var(--vermelho); }
+.pendencia-item span { color: var(--vermelho-vivo); font-size: 1.2rem; }
+.ficha-detalhes { width: 100%; }
+.ficha-detalhes summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 2px; min-height: 44px;
+}
+.ficha-detalhes summary::-webkit-details-marker { display: none; }
+.ficha-detalhes summary::after { content: "▾"; margin-left: auto; color: var(--texto-fraco); }
+.ficha-detalhes[open] summary::after { content: "▴"; }
+.registro-contador { display: flex; align-items: center; gap: 10px; color: var(--texto-fraco); font-size: .9rem; margin: 8px 0 0; }
+.linha-form { margin-top: 10px; }
+
+/* Tabela de membros vira cartões no mobile */
+@media (max-width: 640px) {
+  .tabela-wrap { overflow-x: visible; }
+  .tabela-wrap table { min-width: 0; }
+  .tabela-wrap thead { display: none; }
+  .tabela-wrap table, .tabela-wrap tbody, .tabela-wrap tr, .tabela-wrap td { display: block; width: 100%; }
+  .tabela-wrap tr {
+    border: 1px solid var(--borda); border-radius: 10px; background: #101012;
+    padding: 8px 12px; margin-bottom: 10px;
+  }
+  .tabela-wrap td { border-bottom: 1px solid rgba(51,51,56,.6); padding: 7px 0; white-space: normal; }
+  .tabela-wrap td:last-child { border-bottom: 0; }
+  .tabela-wrap td::before {
+    content: attr(data-label);
+    display: block; color: #ff8a8f; font-size: .72rem; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px;
+  }
+}

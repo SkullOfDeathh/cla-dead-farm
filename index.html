@@ -10,7 +10,7 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=28">
+<link rel="stylesheet" href="styles.css?v=29">
 </head>
 <body class="login-ativo">
 
@@ -46,6 +46,12 @@
   <!-- Aviso: hoje é dia de evento (farm não obrigatório) -->
   <section id="aviso-evento" class="cartao aviso-evento oculto">
     <h2>🎉 A Meta de Hoje não é obrigatória, foque no evento: <span id="aviso-evento-texto"></span></h2>
+  </section>
+
+  <!-- Aviso: dados podem estar desatualizados -->
+  <section id="aviso-dados" class="cartao aviso-dados oculto">
+    <p id="aviso-dados-texto">⚠️ Não consegui atualizar tudo agora.</p>
+    <button id="btn-tentar-dados" class="btn btn-mini btn-secundario" type="button">Tentar de novo</button>
   </section>
 
   <!-- Aviso de configuração pendente -->
@@ -108,9 +114,10 @@
         <input id="cad-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
         <label for="cad-codigo">Código de membro</label>
         <input id="cad-codigo" type="text" autocomplete="off" placeholder="Código de membro" maxlength="40">
-        <label for="cad-id-oxide">Seu ID no Oxide (liga sua conta à sua ficha)</label>
-        <input id="cad-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40">
         <p class="dica">Sem código, você entra como <strong>seguidor</strong>.</p>
+        <label for="cad-id-oxide">Seu ID no Oxide</label>
+        <input id="cad-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40">
+        <p class="dica">Fica no seu perfil dentro do jogo. Pode preencher depois em Meu registro.</p>
         <label for="cad-senha">Senha (mínimo 6 caracteres)</label>
         <div class="campo-senha">
           <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="6" required>
@@ -121,6 +128,16 @@
         <p class="msg-erro" id="erro-cadastro" role="alert"></p>
         <p class="msg-ok" id="ok-cadastro" role="status"></p>
       </form>
+
+      <div id="cadastro-sucesso" class="oculto">
+        <h3 class="subtitulo-secao">Conta criada! 🎉</h3>
+        <ol class="passos-sucesso">
+          <li><strong>Confirme seu e-mail</strong> pelo link que enviamos (olhe o spam).</li>
+          <li><strong>Entre aqui</strong> com seu e-mail e senha.</li>
+          <li><strong>Aguarde a aprovação</strong> do Comando (membros) — seguidores entram direto.</li>
+        </ol>
+        <button id="btn-ja-confirmei" class="btn btn-primario btn-grande" type="button">Já confirmei — entrar</button>
+      </div>
     </div>
   </section>
 
@@ -128,9 +145,12 @@
   <section id="tela-pendente" class="oculto">
     <div class="cartao centro">
       <p class="icone-grande">⏳</p>
-      <h2>Aguardando aprovação</h2>
+      <h2 id="pendente-titulo">Aguardando aprovação</h2>
       <p id="pendente-texto">Sua conta foi criada, <strong id="pendente-nome"></strong>. Assim que o Comando aprovar seu acesso, você já pode registrar suas entregas aqui.</p>
-      <button id="btn-atualizar-pendente" class="btn btn-primario btn-grande" type="button">Verificar de novo</button>
+      <ul class="checklist-pendente" id="pendente-checklist"></ul>
+      <p class="dica">Pode deixar esta tela aberta: ela abre sozinha quando aprovar.</p>
+      <p class="dica">Pra agilizar, avise no grupo do clã que você se cadastrou como <strong id="pendente-nome-grupo"></strong>.</p>
+      <button id="btn-atualizar-pendente" class="btn btn-secundario btn-grande" type="button">Verificar de novo</button>
     </div>
   </section>
 
@@ -151,21 +171,41 @@
 
     <!-- Registrar entrega -->
     <div id="painel-registrar" class="painel">
+      <button type="button" id="resumo-rapido" class="resumo-rapido oculto"></button>
+      <p class="dica oculto" id="dica-id-faltando"></p>
       <div class="cartao">
         <h2>Registrar entrega</h2>
         <form id="form-entrega" novalidate>
           <div class="recursos-form">
             <div class="campo-recurso">
               <label for="ent-gasolina">⛽ Gasolina</label>
-              <input id="ent-gasolina" type="number" inputmode="numeric" min="0" step="1" value="0">
+              <input id="ent-gasolina" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
+              <div class="chips-recurso">
+                <button type="button" class="chip" data-chip="gasolina:10">+10</button>
+                <button type="button" class="chip" data-chip="gasolina:50">+50</button>
+                <button type="button" class="chip" data-chip="gasolina:100">+100</button>
+                <button type="button" class="chip chip-completar" data-completar="gasolina">Completar</button>
+              </div>
             </div>
             <div class="campo-recurso">
               <label for="ent-sulfur">🧪 Sulfur</label>
-              <input id="ent-sulfur" type="number" inputmode="numeric" min="0" step="1" value="0">
+              <input id="ent-sulfur" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
+              <div class="chips-recurso">
+                <button type="button" class="chip" data-chip="sulfur:10">+10</button>
+                <button type="button" class="chip" data-chip="sulfur:50">+50</button>
+                <button type="button" class="chip" data-chip="sulfur:100">+100</button>
+                <button type="button" class="chip chip-completar" data-completar="sulfur">Completar</button>
+              </div>
             </div>
             <div class="campo-recurso">
               <label for="ent-madeira">🪵 Madeira</label>
-              <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
+              <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
+              <div class="chips-recurso">
+                <button type="button" class="chip" data-chip="madeira:10">+10</button>
+                <button type="button" class="chip" data-chip="madeira:50">+50</button>
+                <button type="button" class="chip" data-chip="madeira:100">+100</button>
+                <button type="button" class="chip chip-completar" data-completar="madeira">Completar</button>
+              </div>
             </div>
           </div>
           <label for="ent-lider">Entregue para qual Comando?</label>
@@ -175,14 +215,16 @@
           <label for="ent-observacao">Observação (opcional)</label>
           <input id="ent-observacao" type="text" placeholder="Ex.: entreguei no baú da base, faltam 20…" maxlength="160">
           <p class="dica oculto" id="editando-aviso"></p>
+          <p class="confirmacao-viva" id="confirmacao-entrega" role="status"></p>
           <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Enviar entrega</button>
           <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-edicao">Cancelar edição</button>
           <p class="msg-erro" id="erro-entrega" role="alert"></p>
           <p class="msg-ok" id="ok-entrega" role="status"></p>
         </form>
+        <div id="cartao-confirmacao" class="cartao-confirmacao oculto" role="status"></div>
       </div>
 
-      <div class="cartao">
+      <div class="cartao" id="cartao-progresso">
         <h2>Meu progresso da semana</h2>
         <div id="meu-progresso"></div>
       </div>
@@ -224,6 +266,7 @@
         <div id="registro-resumo"></div>
         <label for="registro-busca">Buscar ficha (nick, nome, ID ou código)</label>
         <input id="registro-busca" type="search" placeholder="Ex.: SK.SNIPER, D-035, 999000111…" autocomplete="off">
+        <p class="registro-contador"><span id="registro-contador"></span> <button type="button" class="btn btn-mini btn-secundario" id="btn-limpar-busca">Limpar busca</button></p>
         <label for="registro-filtro">Mostrar</label>
         <select id="registro-filtro">
           <option value="todos">Todos os registros</option>
@@ -234,6 +277,7 @@
           <option value="ativo">Membros ativos</option>
           <option value="saiu">Saíram do clã</option>
           <option value="identificar">A identificar</option>
+          <option value="incompletas">⚠️ Fichas incompletas</option>
         </select>
         <div id="lista-registros"></div>
       </div>
@@ -288,6 +332,7 @@
     <div id="painel-resumo" class="painel oculto">
       <div class="cartao">
         <h2>Resumo do clã</h2>
+        <div id="pendencias-comando"></div>
         <div id="resumo-cla"></div>
         <button id="btn-copiar-resumo" class="btn btn-secundario btn-grande" type="button">📋 Copiar resumo pro Discord</button>
         <button id="btn-copiar-cobranca" class="btn btn-secundario btn-grande" type="button">📲 Copiar cobrança pro WhatsApp</button>
@@ -351,6 +396,8 @@
               <input id="meta-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
             </div>
           </div>
+          <p class="dica" id="meta-origem"></p>
+          <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-repetir-meta">Repetir meta da semana passada</button>
           <button class="btn btn-primario btn-grande" type="submit">Salvar metas</button>
           <p class="msg-erro" id="erro-metas" role="alert"></p>
           <p class="msg-ok" id="ok-metas" role="status"></p>
@@ -379,6 +426,10 @@
         <h2>Entregas aguardando confirmação</h2>
         <p class="dica">Confira com o Comando se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
         <div id="lista-entregas-pendentes"></div>
+        <div id="bloco-entregas-antigas" class="oculto">
+          <h3 class="subtitulo-secao">Pendentes de semanas anteriores</h3>
+          <div id="lista-entregas-antigas"></div>
+        </div>
       </div>
     </div>
 
@@ -416,12 +467,14 @@
         <h2>Patentes da DEAD</h2>
         <div id="lista-patentes"></div>
         <form id="form-nova-patente" novalidate>
-          <h3 class="subtitulo-secao">Nova patente</h3>
+          <h3 class="subtitulo-secao" id="patente-form-titulo">Nova patente</h3>
+          <input id="patente-editando-id" type="hidden">
           <label for="nova-patente-nome">Nome</label>
           <input id="nova-patente-nome" type="text" placeholder="Ex.: CAPITÃO" maxlength="40" required>
           <label for="nova-patente-descricao">Funções e responsabilidades</label>
           <input id="nova-patente-descricao" type="text" placeholder="Descreva o papel da patente" maxlength="200">
-          <button class="btn btn-primario btn-grande" type="submit">Criar patente</button>
+          <button class="btn btn-primario btn-grande" type="submit" id="btn-salvar-patente">Criar patente</button>
+          <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-patente">Cancelar edição</button>
           <p class="msg-erro" id="erro-patente" role="alert"></p>
           <p class="msg-ok" id="ok-patente" role="status"></p>
         </form>
@@ -448,6 +501,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

@@ -104,36 +104,90 @@ const estado = {
   abasAtuais: [],       // abas montadas (pra mostrarPainel achar o rótulo)
   editandoId: null,     // id da entrega em edição, ou null
   origemEdicao: "painel-historico",
-  semanaAnterior: null  // { offset, metas, entregas } da semana escolhida
+  semanaAnterior: null, // { offset, metas, entregas } da semana escolhida
+  diasSemFarm: [],
+  rankingErro: false,
+  pendentesAntigas: [], // entregas pendentes de semanas anteriores
+  metasAnteriores: null, // meta da semana passada { gasolina, sulfur, madeira, week_start }
+  renderPendente: false,
+  assinaturaDados: ""
 };
+
+// ---------- falhas visíveis (nada falha em silêncio) ----------
+
+function erroAmigavel(erro, contexto = "Isso") {
+  const original = ((erro && erro.message) || "").trim();
+  const m = original.toLowerCase();
+  // Guardas do banco levantam mensagens pt-BR prontas: exibe a mensagem como veio.
+  const tecnica = /duplicate key|violates|permission denied|row-level security|jwt|failed to fetch|networkerror|invalid input|does not exist|relation .* does not|syntax error|pgrst|fetch/i.test(original);
+  if (original && !tecnica && !m.includes("nada foi alterado")) return original;
+  const codigo = (erro && erro.code) || "";
+  if (codigo === "42501" || m.includes("permission") || m.includes("row-level security") || m.includes("permiss")) return `${contexto}: sem permissão pra isso.`;
+  if (m.includes("failed to fetch") || m.includes("network") || m.includes("offline")) return `${contexto}: sem conexão. Confira a internet e tente de novo.`;
+  if (codigo === "23505" || m.includes("duplicate") || m.includes("unique")) return `${contexto}: já existe um registro assim.`;
+  if (m.includes("nada foi alterado")) return `${contexto}: nada foi alterado — pode ser permissão.`;
+  return `${contexto}: não consegui. Tente de novo.`;
+}
+
+// Executa update/delete/insert conferindo linhas afetadas (RLS pode filtrar em silêncio).
+async function executar(consulta, contexto = "Isso") {
+  const { data, error } = await consulta;
+  if (error) throw error;
+  if (Array.isArray(data) && data.length === 0) throw new Error("nada foi alterado");
+  return data;
+}
+
+function avisarErro(erro, contexto) {
+  console.error(erro);
+  mostrarAviso("⚠️ " + erroAmigavel(erro, contexto));
+}
+
+function mostrarBannerDados(texto) {
+  const banner = el("aviso-dados");
+  if (!banner) return;
+  const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  el("aviso-dados-texto").textContent = `⚠️ ${texto} — dados de ${hora}.`;
+  banner.classList.remove("oculto");
+}
+function esconderBannerDados() { el("aviso-dados")?.classList.add("oculto"); }
 
 // ---------- utilidades de data/semana ----------
 
-function domingoDaSemana(data) {
-  const d = new Date(data.getFullYear(), data.getMonth(), data.getDate());
-  const desloc = d.getDay(); // 0 = domingo (semana do clã: domingo a sábado)
-  d.setDate(d.getDate() - desloc);
-  return d;
+// A semana do clã é ancorada em America/Fortaleza (UTC-3): todo aparelho vira a semana junto.
+function partesCla(data = new Date()) {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Fortaleza", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(data);
+  const v = {};
+  for (const p of partes) v[p.type] = Number(p.value);
+  return { ano: v.year, mes: v.month, dia: v.day };
 }
-
+function civilISO(ano, mes, dia) {
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+function domingoCivil({ ano, mes, dia }) {
+  const utc = Date.UTC(ano, mes - 1, dia);
+  const dom = new Date(utc - new Date(utc).getUTCDay() * 86400000);
+  return { ano: dom.getUTCFullYear(), mes: dom.getUTCMonth() + 1, dia: dom.getUTCDate() };
+}
+function instanteCla({ ano, mes, dia }, diasDepois = 0) {
+  // meia-noite de Fortaleza = 03:00 UTC
+  return new Date(Date.UTC(ano, mes - 1, dia + diasDepois, 3, 0, 0)).toISOString();
+}
 function dataISO(d) {
-  const ano = d.getFullYear();
-  const mes = String(d.getMonth() + 1).padStart(2, "0");
-  const dia = String(d.getDate()).padStart(2, "0");
-  return `${ano}-${mes}-${dia}`;
+  const p = partesCla(d);
+  return civilISO(p.ano, p.mes, p.dia);
 }
 
 function semanaAtual() {
-  const dom = domingoDaSemana(new Date());
-  const prox = new Date(dom);
-  prox.setDate(prox.getDate() + 7);
-  const sab = new Date(dom);
-  sab.setDate(sab.getDate() + 6);
+  const dom = domingoCivil(partesCla());
+  const sab = new Date(Date.UTC(dom.ano, dom.mes - 1, dom.dia + 6));
+  const fmt = (a, m, d) => `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${a}`;
   return {
-    inicioData: dataISO(dom),
-    inicioISO: dom.toISOString(),
-    fimISO: prox.toISOString(),
-    texto: `${dom.toLocaleDateString("pt-BR")} a ${sab.toLocaleDateString("pt-BR")}`
+    inicioData: civilISO(dom.ano, dom.mes, dom.dia),
+    inicioISO: instanteCla(dom),
+    fimISO: instanteCla(dom, 7),
+    texto: `${fmt(dom.ano, dom.mes, dom.dia)} a ${fmt(sab.getUTCFullYear(), sab.getUTCMonth() + 1, sab.getUTCDate())}`
   };
 }
 
@@ -144,7 +198,11 @@ async function carregarDiasSemFarm() {
     .from("dias_sem_farm")
     .select("*")
     .order("data", { ascending: true });
-  if (error) { console.error(error); return []; }
+  if (error) {
+    console.error(error);
+    mostrarBannerDados("Não consegui atualizar os dias de evento");
+    return estado.diasSemFarm || [];
+  }
   return data || [];
 }
 function diaSemFarmHoje() {
@@ -153,11 +211,13 @@ function diaSemFarmHoje() {
 }
 function diasFarmRestantes() {
   const marcados = new Set((estado.diasSemFarm || []).map(d => d.data));
-  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-  const sabado = new Date(hoje); sabado.setDate(sabado.getDate() + (6 - hoje.getDay()));
+  const hoje = partesCla();
+  const utcHoje = Date.UTC(hoje.ano, hoje.mes - 1, hoje.dia);
+  const restam = 6 - new Date(utcHoje).getUTCDay();
   let total = 0;
-  for (const d = new Date(hoje); d <= sabado; d.setDate(d.getDate() + 1)) {
-    if (!marcados.has(dataISO(d))) total++;
+  for (let i = 0; i <= restam; i++) {
+    const d = new Date(utcHoje + i * 86400000);
+    if (!marcados.has(civilISO(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()))) total++;
   }
   return total;
 }
@@ -238,7 +298,7 @@ function progressoDe(entregue, metas) {
   return { pct, status: "andamento", rotuloStatus: "Em andamento" };
 }
 
-function htmlProgresso(entregue, metas) {
+function htmlProgresso(entregue, metas, pendente = { gasolina: 0, sulfur: 0, madeira: 0 }) {
   if (!metas) {
     return `<p class="vazio">O Comando ainda não definiu as metas desta semana.<br>Você já pode registrar entregas — elas contam quando a meta sair.</p>` +
       htmlEntregueSimples(entregue);
@@ -249,13 +309,15 @@ function htmlProgresso(entregue, metas) {
     const feito = entregue[r.chave] || 0;
     const falta = Math.max(meta - feito, 0);
     const pct = meta === 0 ? 100 : Math.min(Math.round((feito / meta) * 100), 100);
+    const pend = pendente[r.chave] || 0;
+    const pctPend = meta === 0 ? 0 : Math.min(Math.round((pend / meta) * 100), 100 - pct);
     html += `
       <div class="recurso-progresso">
         <div class="recurso-cabecalho">
           <span>${r.emoji} ${r.rotulo}</span>
-          <span class="recurso-numeros">${feito} de ${meta} · falta ${falta}</span>
+          <span class="recurso-numeros">${feito} de ${meta} · falta ${falta}${pend ? ` · ⏳ ${pend} aguardando` : ""}</span>
         </div>
-        <div class="barra"><div class="barra-preenchida ${pct >= 100 ? "completa" : ""}" style="width:${pct}%"></div></div>
+        <div class="barra"><div class="barra-preenchida ${pct >= 100 ? "completa" : ""}" style="width:${pct}%"></div>${pctPend > 0 ? `<div class="barra-pendente" style="left:${pct}%;width:${pctPend}%"></div>` : ""}</div>
       </div>`;
   }
   const p = progressoDe(entregue, metas);
@@ -398,6 +460,7 @@ function trocarAbaAuth(login) {
 function mostrarFormAuth(qual) {
   el("form-login").classList.toggle("oculto", qual !== "login");
   el("form-cadastro").classList.toggle("oculto", qual !== "cadastro");
+  if (qual === "cadastro") el("cadastro-sucesso")?.classList.add("oculto");
   el("form-recuperar").classList.toggle("oculto", qual !== "recuperar");
   el("form-nova-senha").classList.toggle("oculto", qual !== "nova-senha");
 }
@@ -500,11 +563,17 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
     return;
   }
   if (!data.session) {
-    el("ok-cadastro").textContent = codigoEntrada
-      ? "Conta criada! Confirme seu e-mail e depois entre aqui. Se o código estiver válido, sua conta de membro aguarda a aprovação do Comando; se o código não for reconhecido, você entra como seguidor. Se o e-mail não chegar em alguns minutos, olhe o spam."
-      : "Conta de seguidor criada! Confirme seu e-mail e depois entre aqui para acompanhar o clã. Se o e-mail não chegar em alguns minutos, olhe o spam.";
+    el("form-cadastro").classList.add("oculto");
+    el("cadastro-sucesso")?.classList.remove("oculto");
+    el("cadastro-sucesso")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   // Se já veio sessão, o onAuthStateChange leva pra tela de aguardando aprovação.
+});
+
+el("btn-ja-confirmei")?.addEventListener("click", () => {
+  el("login-email").value = el("cad-email").value.trim().toLowerCase();
+  trocarAbaAuth(true);
+  el("login-senha").focus();
 });
 
 el("btn-sair").addEventListener("click", async () => {
@@ -512,6 +581,7 @@ el("btn-sair").addEventListener("click", async () => {
 });
 
 el("btn-atualizar-pendente").addEventListener("click", () => carregarTudo());
+el("btn-tentar-dados")?.addEventListener("click", () => carregarTudo());
 
 // ---------- carregamento de dados ----------
 
@@ -559,6 +629,35 @@ async function carregarEntregas(semana, admin) {
   return data || [];
 }
 
+async function carregarRegistros() {
+  const { data, error } = await sb.rpc("listar_registros");
+  if (!error && Array.isArray(data)) return data.sort((a, b) => a.numero - b.numero);
+  if (error) console.warn("listar_registros indisponível, usando leitura direta:", error.message);
+  const direto = await sb.from("registros_membros").select("*").order("numero", { ascending: true });
+  if (direto.error) throw direto.error;
+  return direto.data || [];
+}
+
+async function carregarMetasAnteriores(semana) {
+  const { data, error } = await sb.from("weekly_goals").select("*")
+    .lt("week_start", semana.inicioData)
+    .order("week_start", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data) return null;
+  return { gasolina: data.gasolina, sulfur: data.sulfur, madeira: data.madeira, week_start: data.week_start };
+}
+
+async function carregarPendentesAntigas(semana) {
+  if (!temPermissao("farm_aprovar_entregas")) return [];
+  const { data, error } = await sb.from("deliveries").select("*")
+    .eq("status", "pendente")
+    .lt("created_at", semana.inicioISO)
+    .order("created_at", { ascending: false });
+  if (error) { console.error(error); return estado.pendentesAntigas || []; }
+  return data || [];
+}
+
 async function carregarTudo() {
   if (!sb || !estado.usuario) return;
   const rolagemAnterior = window.scrollY;
@@ -573,6 +672,15 @@ async function carregarTudo() {
     const ehSeguidor = estado.perfil.tipo_acesso === "seguidor";
     if (!estado.perfil.approved || (ehSeguidor && !estado.perfil.email_confirmado)) {
       el("pendente-nome").textContent = estado.perfil.display_name;
+      el("pendente-nome-grupo").textContent = estado.perfil.display_name;
+      el("pendente-titulo").textContent = ehSeguidor && !estado.perfil.email_confirmado
+        ? "Confirme seu e-mail"
+        : "Aguardando aprovação do Comando";
+      const emailOk = Boolean(estado.perfil.email_confirmado);
+      el("pendente-checklist").innerHTML = `
+        <li>✅ Conta criada</li>
+        <li>${emailOk ? "✅" : "⏳"} E-mail confirmado${emailOk ? "" : " — abra o link que enviamos"}</li>
+        <li>⏳ ${ehSeguidor ? "Entrar e acompanhar o clã" : "Aprovação do Comando"}</li>`;
       el("pendente-texto").innerHTML = ehSeguidor
         ? (estado.perfil.convite_status === "invalido"
           ? `Sua conta foi criada como <strong>seguidor</strong>, <strong>${escapar(estado.perfil.display_name)}</strong> — o código informado não foi reconhecido. Confirme seu e-mail para entrar e acompanhar o clã. Se você é membro, fale com o Comando para liberar seu acesso.`
@@ -592,14 +700,13 @@ async function carregarTudo() {
       .order("nome", { ascending: true });
     if (erroLideres) throw erroLideres;
     estado.lideres = lideres || [];
-    const [{ data: patentes, error: erroPatentes }, { data: registros, error: erroRegistros }, { data: permissoes, error: erroPermissoes }, { data: matriz, error: erroMatriz }] = await Promise.all([
+    const [{ data: patentes, error: erroPatentes }, registros, { data: permissoes, error: erroPermissoes }, { data: matriz, error: erroMatriz }] = await Promise.all([
       sb.from("patentes").select("*").order("ordem", { ascending: true }),
-      sb.from("registros_membros").select("*").order("numero", { ascending: true }),
+      carregarRegistros(),
       sb.from("permissoes").select("*"),
       sb.from("patente_permissoes").select("*")
     ]);
     if (erroPatentes) throw erroPatentes;
-    if (erroRegistros) throw erroRegistros;
     if (erroPermissoes) throw erroPermissoes;
     if (erroMatriz) throw erroMatriz;
     estado.patentes = patentes || [];
@@ -608,8 +715,9 @@ async function carregarTudo() {
     estado.patentePermissoes = matriz || [];
     recalcularMinhasPermissoes();
     if (admin || temPermissao("membros_gerenciar")) {
-      const { data: codigosEntrada } = await sb.from("codigos_entrada").select("*").order("created_at", { ascending: false });
-      estado.codigosEntrada = codigosEntrada || [];
+      const { data: codigosEntrada, error: erroCodigos } = await sb.from("codigos_entrada").select("*").order("created_at", { ascending: false });
+      if (erroCodigos) { console.error(erroCodigos); mostrarBannerDados("Não consegui atualizar os códigos de entrada"); }
+      else estado.codigosEntrada = codigosEntrada || [];
     } else {
       estado.codigosEntrada = [];
     }
@@ -642,10 +750,15 @@ async function carregarTudo() {
     const { data: ranking, error: erroRanking } = await sb.rpc("ranking_semana", {
       inicio: semana.inicioISO, fim: semana.fimISO
     });
-    estado.ranking = erroRanking ? [] : (ranking || []);
+    estado.rankingErro = Boolean(erroRanking);
+    if (erroRanking) { console.error(erroRanking); mostrarBannerDados("Não consegui atualizar o ranking"); }
+    else { estado.ranking = ranking || []; esconderBannerDados(); }
+    estado.metasAnteriores = await carregarMetasAnteriores(semana);
+    estado.pendentesAntigas = await carregarPendentesAntigas(semana);
 
     montarAbas(admin);
-    renderizarTudo(admin);
+    renderizarComPreservacao(admin);
+    estado.assinaturaDados = assinaturaAtual();
     iniciarAoVivo();
     if (abaAtiva === "painel-semanas") {
       await carregarSemanaAnterior(estado.semanaAnterior?.offset ?? 1, admin || temPermissao("relatorios_ver"));
@@ -655,7 +768,8 @@ async function carregarTudo() {
     if (jaEstavaNoApp) window.scrollTo(0, rolagemAnterior);
   } catch (erro) {
     console.error(erro);
-    el("carregando").textContent = "Erro ao carregar. Verifique sua conexão e recarregue a página.";
+    el("carregando").innerHTML = `Erro ao carregar. Verifique sua conexão.<br><button type="button" class="btn btn-mini btn-primario" id="btn-tentar-carregar">Tentar de novo</button>`;
+    el("btn-tentar-carregar")?.addEventListener("click", () => carregarTudo());
   }
 }
 
@@ -672,7 +786,7 @@ function montarAbas(admin) {
     { id: "painel-semanas", rotulo: "Semanas anteriores", icone: "📅", grupo: "Farm" },
     { id: "painel-registro", rotulo: "Registro oficial", icone: "🎖️", grupo: "Clã" }
   ];
-  const pendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
+  const pendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
   if (admin || temPermissao("relatorios_ver")) abas.push({ id: "painel-resumo", rotulo: "Resumo do clã", icone: "💀", grupo: "Comando" });
   if (temPermissao("farm_aprovar_entregas")) abas.push({ id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas", icone: "✅", grupo: "Comando" });
   if (temPermissao("aprovacoes_membros")) abas.push({ id: "painel-aprovacoes", rotulo: "Aprovações", icone: "👥", grupo: "Comando" });
@@ -746,7 +860,7 @@ function mostrarPainel(id) {
 // (entregas aguardando confirmação + cadastros aguardando aprovação).
 function atualizarBadge(admin) {
   const badge = el("menu-badge");
-  const entregasPendentes = temPermissao("farm_aprovar_entregas") ? estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length : 0;
+  const entregasPendentes = temPermissao("farm_aprovar_entregas") ? estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length : 0;
   // Só conta cadastro que já confirmou o e-mail (antes disso, não aparece pra aprovação).
   const cadastrosPendentes = temPermissao("aprovacoes_membros") ? estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length : 0;
   const total = entregasPendentes + cadastrosPendentes;
@@ -795,6 +909,62 @@ function opcoesPatentesPorNome(selecionada = "COMANDO") {
     .map(p => `<option value="${escapar(p.nome)}"${p.nome === selecionada ? " selected" : ""}>${escapar(p.nome)}</option>`).join("");
 }
 
+function rotuloSemanaDe(iso) {
+  const dom = domingoCivil(partesCla(new Date(iso)));
+  return `${String(dom.dia).padStart(2, "0")}/${String(dom.mes).padStart(2, "0")}`;
+}
+function fichaIncompleta(r) {
+  if (!["ativo", "aprovado", "em_teste"].includes(r.status)) return false;
+  if ((r.nome || "").trim() === "A identificar") return false;
+  return !(r.id_oxide || "").trim() || r.idade == null || !(r.nivel_oxide || "").trim();
+}
+function testeVencendo(r) {
+  if (r.status !== "em_teste" || !r.data_registro) return false;
+  const inicio = new Date(`${r.data_registro}T12:00:00`);
+  if (Number.isNaN(inicio.getTime())) return false;
+  const fim = new Date(inicio); fim.setDate(fim.getDate() + 7);
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  return Math.round((fim - hoje) / 86400000) <= 1;
+}
+function perfilDoOficial(lider) {
+  const alvo = normalizarNick(lider.nome);
+  return (estado.todosPerfis || []).find(p => normalizarNick(p.display_name) === alvo) || null;
+}
+function oficialSemConta(lider) {
+  const p = perfilDoOficial(lider);
+  return !p || p.tipo_acesso === "seguidor";
+}
+function pendenciasComando() {
+  const itens = [];
+  const entregas = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
+  if (entregas) itens.push({ texto: `⏳ ${entregas} entrega(s) aguardando confirmação`, painel: "painel-aprovar-entregas" });
+  const cadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor").length;
+  if (cadastros) itens.push({ texto: `👥 ${cadastros} cadastro(s) aguardando aprovação`, painel: "painel-aprovacoes" });
+  if (!estado.metas) itens.push({ texto: "🎯 Meta desta semana ainda não definida", painel: "painel-metas" });
+  const semId = estado.registros.filter(fichaIncompleta).length;
+  if (semId) itens.push({ texto: `🪪 ${semId} ficha(s) incompleta(s) (ID/idade/nível)`, painel: "painel-registro" });
+  const testes = estado.registros.filter(testeVencendo).length;
+  if (testes) itens.push({ texto: `🟨 ${testes} teste(s) vencendo ou vencido(s)`, painel: "painel-registro" });
+  const oficiais = estado.lideres.filter(oficialSemConta).length;
+  if (oficiais) itens.push({ texto: `👑 ${oficiais} oficial(is) do Comando sem conta de membro`, painel: "painel-lideres" });
+  const seteDias = Date.now() - 7 * 86400000;
+  const idsAlterados = estado.todosPerfis.filter(p => p.id_alterado_em && new Date(p.id_alterado_em).getTime() > seteDias).length;
+  if (idsAlterados) itens.push({ texto: `🔁 ${idsAlterados} ID(s) no Oxide alterado(s) esta semana`, painel: "painel-registro" });
+  return itens;
+}
+function renderizarPendenciasComando() {
+  const caixa = el("pendencias-comando");
+  if (!caixa) return;
+  const gestao = estado.perfil?.role === "admin" || temAlgumaPermissao(["membros_gerenciar", "aprovacoes_membros", "relatorios_ver", "farm_aprovar_entregas", "membros_patentes", "farm_metas", "farm_oficiais"]);
+  if (!gestao) { caixa.innerHTML = ""; return; }
+  const itens = pendenciasComando();
+  if (!itens.length) { caixa.innerHTML = `<p class="dica">✅ Nada pendente pro Comando agora.</p>`; return; }
+  const linha = (i) => `<button type="button" class="pendencia-item" data-ir-painel="${i.painel}">${escapar(i.texto)} <span>›</span></button>`;
+  caixa.innerHTML = `<h3 class="subtitulo-secao">Pendências do Comando</h3>
+    ${itens.slice(0, 3).map(linha).join("")}
+    ${itens.length > 3 ? `<div class="pendencias-extras oculto">${itens.slice(3).map(linha).join("")}</div><button type="button" class="btn btn-mini btn-secundario" data-ver-pendencias="1">Ver todas (${itens.length})</button>` : ""}`;
+}
+
 function renderizarTudo(admin) {
   el("aviso-convite").classList.toggle("oculto", estado.perfil?.convite_status !== "invalido");
   const eventoHoje = diaSemFarmHoje();
@@ -811,7 +981,7 @@ function renderizarTudo(admin) {
   // Líderes no formulário de entrega
   const seletorLider = el("ent-lider");
   // Lembra o último Comando escolhido, mesmo se a página recarregar.
-  const liderSelecionado = seletorLider.value || lerGuardado("claDeadComando") || "";
+  const liderSelecionado = seletorLider.value || estado.minhasEntregas[0]?.lider || lerGuardado("claDeadComando") || "";
   seletorLider.innerHTML = estado.lideres.length
     ? `<option value="">Selecione o Comando…</option>` +
       estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
@@ -829,10 +999,28 @@ function renderizarTudo(admin) {
       ? `<p class="dica">📅 Ritmo: ⛽ ${Math.ceil(faltaGasolina / diasFarm)} de Gasolina por dia de farm · ${diasFarm} dia(s) de farm restantes (dias de evento não contam)</p>`
       : `<p class="dica">📅 Não restam dias de farm nesta semana (dias de evento não contam).</p>`)
     : "";
-  el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas) +
+  el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas, meuPendente) +
     (temPendente
       ? `<p class="dica">⏳ Aguardando confirmação do Comando: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
       : "") + linhaRitmo;
+
+  // Resumo rápido no topo do Registrar + dica de ID faltando
+  const resumoRapido = el("resumo-rapido");
+  if (resumoRapido) {
+    if (estado.metas) {
+      const ritmo = diasFarm > 0 && faltaGasolina > 0 ? ` · ritmo ⛽ ${Math.ceil(faltaGasolina / diasFarm)}/dia` : "";
+      const aguardando = temPendente ? ` · ⏳ ${meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira} aguardando` : "";
+      resumoRapido.textContent = `⛽ ${meuTotal.gasolina} de ${estado.metas.gasolina || 0} · falta ${faltaGasolina}${ritmo}${aguardando} — ver progresso ›`;
+      resumoRapido.classList.remove("oculto");
+    } else resumoRapido.classList.add("oculto");
+  }
+  const dicaId = el("dica-id-faltando");
+  if (dicaId) {
+    const faltaId = !admin && estado.perfil?.tipo_acesso !== "seguidor" && !(estado.perfil?.id_oxide || "").trim();
+    dicaId.innerHTML = faltaId ? `🪪 Falta seu ID no Oxide pra ver sua carteirinha. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registro">Completar</button>` : "";
+    dicaId.classList.toggle("oculto", !faltaId);
+  }
+  atualizarConfirmacaoEntrega();
 
   // Meu histórico
   el("meu-historico").innerHTML = estado.minhasEntregas.length
@@ -844,10 +1032,12 @@ function renderizarTudo(admin) {
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
-            <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
+            ${statusEntrega(e) === "aprovada"
+              ? `<span class="quando">confirmada — peça correção ao Comando</span>`
+              : `<button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>`}
           </div>
         </li>`).join("")}</ul>`
-    : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda.</p>`;
+    : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar minha primeira entrega</button></p>`;
 
   renderizarRanking();
   montarSeletorSemanas();
@@ -890,6 +1080,7 @@ function renderizarTudo(admin) {
     porLider.get(nome).push(e);
   }
 
+  renderizarPendenciasComando();
   el("resumo-cla").innerHTML = `
     <div class="resumo-numeros">
       ${RECURSOS.map(r => `
@@ -903,7 +1094,7 @@ function renderizarTudo(admin) {
       <br>👀 <strong>${seguidores.length}</strong> seguidor(es) acompanhando o clã.
       ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> entrega(s) aguardando sua confirmação (aba Aprovar entregas).` : ""}
       ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> cadastro(s) aguardando aprovação.` : ""}
-      ${estado.metas ? "" : "<br>⚠️ As metas desta semana ainda não foram definidas (aba Metas)."}
+      ${estado.metas ? "" : `<br>⚠️ As metas desta semana ainda não foram definidas. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta da semana passada</button>` : ""}`}
     </p>
     ${porLider.size ? `
     <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
@@ -924,24 +1115,58 @@ function renderizarTudo(admin) {
             <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
           </div>
           <div class="acoes">
-            <button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
-            <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>
+            ${e.user_id === estado.usuario.id && !admin
+              ? `<button type="button" class="btn btn-mini btn-secundario" disabled title="Você não decide a própria entrega">aguardando outro Comando</button>`
+              : `<button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
+            <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>`}
           </div>
         </li>`).join("")}</ul>`
     : `<p class="vazio">Nenhuma entrega aguardando confirmação. 🎉</p>`;
 
+  const antigas = estado.pendentesAntigas || [];
+  el("bloco-entregas-antigas")?.classList.toggle("oculto", !antigas.length);
+  el("lista-entregas-antigas").innerHTML = antigas.length
+    ? `<ul class="lista">${antigas.map(e => `
+        <li>
+          <div>
+            <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
+            <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> <span class="status status-andamento">semana de ${rotuloSemanaDe(e.created_at)}</span><br>
+            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
+          </div>
+          <div class="acoes">
+            ${e.user_id === estado.usuario.id && !admin
+              ? `<button type="button" class="btn btn-mini btn-secundario" disabled>aguardando outro Comando</button>`
+              : `<button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
+            <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>`}
+          </div>
+        </li>`).join("")}</ul>`
+    : "";
+
   // Líderes cadastrados
   el("lista-lideres").innerHTML = estado.lideres.length
-    ? `<ul class="lista">${estado.lideres.map(l => `
+    ? `<ul class="lista">${estado.lideres.map(l => {
+      const perfil = perfilDoOficial(l);
+      const selo = !perfil
+        ? `<span class="status status-andamento">sem conta</span>`
+        : perfil.tipo_acesso === "seguidor"
+          ? `<span class="status status-andamento">seguidor</span>`
+          : perfil.approved
+            ? `<span class="status status-completo">ativo${codigoMembro(perfil) ? " · " + codigoMembro(perfil) : ""}</span>`
+            : `<span class="status status-andamento">aguardando aprovação</span>`;
+      const ficha = estado.registros.find(r => normalizarNick(r.nick_oxide) === normalizarNick(l.nome));
+      const podeVincular = perfil && (perfil.id_oxide || "").trim() && ficha && !(ficha.id_oxide || "").trim();
+      return `
         <li>
-          <div><span class="quem">👑 ${escapar(l.nome)}</span>${seloCargo(l.cargo || "COMANDO")}</div>
+          <div><span class="quem">👑 ${escapar(l.nome)}</span>${seloCargo(l.cargo || "COMANDO")} ${selo}</div>
           <div class="acoes">
             <select class="seletor-cargo" data-patente-lider="${l.id}" aria-label="Patente de ${escapar(l.nome)}">
               ${opcoesPatentesPorNome(l.cargo || "COMANDO")}
             </select>
+            ${oficialSemConta(l) ? `<button type="button" class="btn btn-mini btn-secundario" data-copiar-convite="${l.id}">Copiar convite</button>` : ""}
+            ${podeVincular ? `<button type="button" class="btn btn-mini btn-aprovar" data-vincular-oficial="${l.id}">Vincular ID à ficha ${escapar(ficha.codigo)}</button>` : ""}
             <button type="button" class="btn btn-mini btn-remover" data-excluir-lider="${l.id}">Remover</button>
           </div>
-        </li>`).join("")}</ul>`
+        </li>`; }).join("")}</ul>`
     : `<p class="vazio">Nenhum Comando cadastrado. Adicione os oficiais acima pra os membros poderem registrar entregas.</p>`;
 
   el("tabela-membros").innerHTML = membrosFarm.length ? `
@@ -952,36 +1177,44 @@ function renderizarTudo(admin) {
       <tbody>
         ${linhasMembros.map(l => `
           <tr>
-            <td><strong>${escapar(l.perfil.display_name)}</strong>${seloCodigo(l.perfil)}${seloPatente(l.perfil)}</td>
+            <td data-label="Membro"><strong>${escapar(l.perfil.display_name)}</strong>${seloCodigo(l.perfil)}${seloPatente(l.perfil)}</td>
             ${RECURSOS.map(r => {
               const meta = estado.metas ? estado.metas[r.chave] || 0 : null;
               const feito = l.total[r.chave] || 0;
-              if (meta === null) return `<td>${feito}</td>`;
+              if (meta === null) return `<td data-label="${r.emoji} ${r.rotulo}">${feito}</td>`;
               const falta = Math.max(meta - feito, 0);
-              return `<td>${feito}/${meta} ${falta > 0 ? `<span class="falta">(falta ${falta})</span>` : `<span class="ok">✓</span>`}</td>`;
+              return `<td data-label="${r.emoji} ${r.rotulo}">${feito}/${meta} ${falta > 0 ? `<span class="falta">(falta ${falta})</span>` : `<span class="ok">✓</span>`}</td>`;
             }).join("")}
-            <td>${estado.metas ? l.prog.pct + "%" : "—"}</td>
-            <td><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span></td>
+            <td data-label="Progresso">${estado.metas ? l.prog.pct + "%" : "—"}</td>
+            <td data-label="Status"><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span></td>
           </tr>`).join("")}
       </tbody>
     </table></div>`
     : `<p class="vazio">Nenhum membro aprovado ainda. Aprove os cadastros na aba Aprovações.</p>`;
 
   el("lista-pendentes").innerHTML = (pendentes.length
-    ? `<ul class="lista">${pendentes.map(p => `
+    ? `<ul class="lista">${pendentes.map(p => {
+      const idInf = (p.id_oxide || "").trim();
+      const ficha = idInf ? estado.registros.find(r => normalizarNick(r.id_oxide) === normalizarNick(idInf)) : null;
+      const duplicado = estado.todosPerfis.some(o => o.id !== p.id && o.approved && o.tipo_acesso !== "seguidor" &&
+        (normalizarNick(o.display_name) === normalizarNick(p.display_name) || (idInf && normalizarNick(o.id_oxide) === normalizarNick(idInf))));
+      return `
         <li>
           <div>
             <span class="quem">${escapar(p.display_name)}</span><br>
-            <span class="quando">cadastro em ${formatarDataHora(p.created_at)} · e-mail confirmado ✓</span>
+            <span class="quando">cadastro em ${formatarDataHora(p.created_at)} · e-mail confirmado ✓</span><br>
+            <span class="quando">${idInf ? `ID no Oxide informado: <strong>${escapar(idInf)}</strong>${ficha ? ` · ficha ${escapar(ficha.codigo)} (${escapar(nomeExibicaoRegistro(ficha))})` : " · sem ficha com esse ID ainda"}` : "sem ID no Oxide informado"}</span>
+            ${duplicado ? `<br><span class="status status-andamento">⚠️ já existe membro com esse nome/ID — confira antes de aprovar</span>` : ""}
+            ${p.id_conflito ? `<br><span class="status status-andamento">⚠️ ID informado já está em outra conta</span>` : ""}
           </div>
           <div class="acoes">
             <select class="seletor-cargo" data-patente-aprovacao="${p.id}" aria-label="Patente de ${escapar(p.display_name)}">
               ${opcoesPatentes(estado.patentes.find(pa => pa.nome === "SOLDADO")?.id || "")}
             </select>
             <button type="button" class="btn btn-mini btn-aprovar" data-aprovar="${p.id}">Aprovar</button>
-            <button type="button" class="btn btn-mini btn-reprovar" data-reprovar="${p.id}">Reprovar</button>
+            ${admin ? `<button type="button" class="btn btn-mini btn-reprovar" data-reprovar="${p.id}">Reprovar</button>` : ""}
           </div>
-        </li>`).join("")}</ul>`
+        </li>`; }).join("")}</ul>`
     : `<p class="vazio">Nenhum cadastro aguardando. 🎉</p>`)
     + (aguardandoEmail
       ? `<p class="quando">📧 ${aguardandoEmail} cadastro(s) ainda não confirmaram o e-mail — aparecem aqui depois da confirmação.</p>`
@@ -995,9 +1228,11 @@ function renderizarTudo(admin) {
             <span class="quando">membro desde ${formatarDataHora(p.created_at)}</span>
           </div>
           <div class="acoes">
-            ${p.role === "admin" ? `<span class="status status-completo">COMANDO</span>` : temPermissao("membros_patentes") ? `<select class="seletor-cargo" data-patente-membro="${p.id}" aria-label="Patente de ${escapar(p.display_name)}">
+            ${p.role === "admin" ? `<span class="status status-completo">COMANDO</span>` : temPermissao("membros_patentes") ? (p.id === estado.usuario.id
+              ? `<span class="quando" title="Você não altera a própria patente">${seloPatente(p)} (você não altera a própria patente)</span>`
+              : `<select class="seletor-cargo" data-patente-membro="${p.id}" aria-label="Patente de ${escapar(p.display_name)}">
               ${opcoesPatentes(p.patente_id || "")}
-            </select>` : seloPatente(p)}
+            </select>`) : seloPatente(p)}
             ${p.id !== estado.usuario.id && temPermissao("membros_gerenciar") ? `<button type="button" class="btn btn-mini btn-remover" data-remover-acesso="${p.id}">Remover acesso</button>` : ""}
           </div>
         </li>`).join("")}</ul>`
@@ -1036,6 +1271,14 @@ function renderizarTudo(admin) {
     : `<p class="vazio">Nenhum código criado. Crie um código e passe só para os membros do clã.</p>`;
 
   // Metas atuais no formulário
+  const btnRepetir = el("btn-repetir-meta");
+  if (btnRepetir) {
+    const mostrarRepetir = !estado.metas && Boolean(estado.metasAnteriores);
+    btnRepetir.classList.toggle("oculto", !mostrarRepetir);
+    el("meta-origem").textContent = estado.metasAnteriores
+      ? `Meta da semana de ${estado.metasAnteriores.week_start.split("-").reverse().join("/")}: ⛽ ${estado.metasAnteriores.gasolina} · 🧪 ${estado.metasAnteriores.sulfur} · 🪵 ${estado.metasAnteriores.madeira}${estado.metas ? "" : " (ainda não salva nesta semana)"}`
+      : "";
+  }
   el("meta-gasolina").value = estado.metas?.gasolina ?? 0;
   el("meta-sulfur").value = estado.metas?.sulfur ?? 0;
   el("meta-madeira").value = estado.metas?.madeira ?? 0;
@@ -1214,8 +1457,14 @@ function renderizarRegistro(admin) {
       ? `<p class="quando">Conta geral (admin): não tem ficha pessoal no registro. Use o formulário abaixo para adicionar e editar as fichas dos membros e candidatos.</p>`
       : meuRegistro
         ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button>`
-        : `<p class="quando">${meuIdOxide ? `Ainda não há uma ficha com o seu ID no Oxide (<strong>${escapar(estado.perfil?.id_oxide || "")}</strong>) no registro oficial. Quando o Comando registrar sua ficha com esse ID, ela aparece aqui.` : "Informe seu ID no Oxide para ligar sua conta à sua ficha do registro oficial — o ID é a única coisa que não muda nunca."}</p>`}
-    ${admin ? "" : `<div class="linha-form"><label for="meu-id-oxide">Seu ID no Oxide</label><input id="meu-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40" value="${escapar(estado.perfil?.id_oxide || "")}"><button type="button" class="btn btn-mini btn-primario" data-salvar-id-oxide="1">Salvar ID</button></div>`}
+        : meuIdOxide
+          ? `<p class="quando">Nenhuma ficha com o ID <strong>${escapar(estado.perfil?.id_oxide || "")}</strong> ainda. Confira os números um a um — se estiverem certos, o Comando ainda não completou sua ficha.</p>
+             <button type="button" class="btn btn-mini btn-secundario" data-pedir-ajuda-id="1">Pedir ajuda ao Comando</button>`
+          : `<p class="quando">Informe seu ID no Oxide para ligar sua conta à sua ficha — o ID é a única coisa que não muda nunca. Ele fica no seu perfil dentro do jogo (número do jogador).</p>`}
+    ${!admin && estado.perfil?.id_conflito ? `<p class="msg-erro">⚠️ Esse ID já está em outra conta. Confira os números ou fale com o Comando.</p>` : ""}
+    ${admin ? "" : `<div class="linha-form"><label for="meu-id-oxide">Seu ID no Oxide</label><input id="meu-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40" value="${escapar(estado.perfil?.id_oxide || "")}"><button type="button" class="btn btn-mini btn-primario" data-salvar-id-oxide="1">Salvar ID</button></div>
+    <p class="dica">O ID fica no seu perfil dentro do jogo.</p>
+    <p class="msg-ok" id="ok-meu-id" role="status"></p><p class="msg-erro" id="erro-meu-id" role="alert"></p>`}
     <h3 class="subtitulo-secao">Minha patente</h3>
     <p><span class="codigo-badge">${escapar(codigoMembro(estado.perfil) || "—")}</span> <strong>${escapar(nomePatente(estado.perfil) || "Sem patente")}</strong>${minhaPatente?.descricao ? `<br><span class="quando">${escapar(minhaPatente.descricao)}</span>` : ""}</p>
     <p class="quando">${(estado.perfil?.tipo_acesso === "seguidor")
@@ -1232,25 +1481,36 @@ function renderizarRegistro(admin) {
   const filtro = el("registro-filtro")?.value || "todos";
   const busca = normalizarNick(el("registro-busca")?.value || "");
   const filtrados = registros.filter(r => {
-    if (filtro !== "todos" && (filtro === "identificar" ? r.nome !== "A identificar" : r.status !== filtro)) return false;
+    if (filtro === "incompletas") { if (!fichaIncompleta(r)) return false; }
+    else if (filtro !== "todos" && (filtro === "identificar" ? r.nome !== "A identificar" : r.status !== filtro)) return false;
     if (!busca) return true;
     const texto = normalizarNick(`${r.codigo} ${r.numero} ${r.nome} ${r.nick_oxide || ""} ${r.id_oxide || ""}`);
     return texto.includes(busca);
   });
+  const contador = el("registro-contador");
+  if (contador) contador.textContent = `${filtrados.length} ficha(s)`;
   caixa.innerHTML = filtrados.length ? `<ul class="lista registro-lista">${filtrados.map(r => `
     <li>
-      <div class="ficha-registro">
-        ${carteirinhaHTML(r)}
-        ${meuRegistro && r.id === meuRegistro.id ? `<span class="status status-completo">Seu registro</span>` : ""}
-      </div>
-      <div class="acoes">
-        ${(podeGerenciar || (meuRegistro && r.id === meuRegistro.id)) ? `<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${r.id}">🪪 Baixar carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${r.id}">📤 Compartilhar</button>` : ""}
-        ${podeGerenciar ? `<select class="seletor-cargo" data-status-registro="${r.id}" aria-label="Status de ${escapar(r.nick_oxide || r.nome)}">
-          ${["em_teste","aguardando","aprovado","reprovado","ativo","saiu"].map(s => `<option value="${s}"${r.status === s ? " selected" : ""}>${rotuloStatusRegistro(s)}</option>`).join("")}
-        </select>
-        <button type="button" class="btn btn-mini btn-secundario" data-editar-registro="${r.id}">Editar</button>
-        <button type="button" class="btn btn-mini btn-remover" data-excluir-registro="${r.id}">Excluir</button>` : ""}
-      </div>
+      <details class="ficha-detalhes">
+        <summary>
+          <span class="codigo-badge">${escapar(r.codigo)}</span>
+          <span class="quem">${escapar(nomeExibicaoRegistro(r))}</span>
+          <span class="status ${classeStatusRegistro(r.status)}">${rotuloStatusRegistro(r.status)}</span>
+          ${meuRegistro && r.id === meuRegistro.id ? `<span class="status status-completo">Seu registro</span>` : ""}
+          ${prazoTeste(r) ? `<span class="quando">⏳ ${escapar(prazoTeste(r))}</span>` : ""}
+        </summary>
+        <div class="ficha-registro">
+          ${carteirinhaHTML(r)}
+        </div>
+        <div class="acoes">
+          ${(podeGerenciar || (meuRegistro && r.id === meuRegistro.id)) ? `<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${r.id}">🪪 Baixar carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${r.id}">📤 Compartilhar</button>` : ""}
+          ${podeGerenciar ? `<select class="seletor-cargo" data-status-registro="${r.id}" aria-label="Status de ${escapar(r.nick_oxide || r.nome)}">
+            ${["em_teste","aguardando","aprovado","reprovado","ativo","saiu"].map(s => `<option value="${s}"${r.status === s ? " selected" : ""}>${rotuloStatusRegistro(s)}</option>`).join("")}
+          </select>
+          <button type="button" class="btn btn-mini btn-secundario" data-editar-registro="${r.id}">Editar</button>
+          <button type="button" class="btn btn-mini btn-remover" data-excluir-registro="${r.id}">Excluir</button>` : ""}
+        </div>
+      </details>
     </li>`).join("")}</ul>` : `<p class="vazio">Nenhum registro neste filtro.</p>`;
 }
 function proximoNumeroLivreAnterior() {
@@ -1294,6 +1554,11 @@ function preencherFormularioRegistro(registro) {
   el("registro-admin")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 el("registro-filtro")?.addEventListener("change", () => renderizarRegistro(estado.perfil?.role === "admin"));
+el("btn-limpar-busca")?.addEventListener("click", () => {
+  el("registro-busca").value = "";
+  el("registro-filtro").value = "todos";
+  renderizarRegistro(estado.perfil?.role === "admin");
+});
 el("registro-busca")?.addEventListener("input", () => renderizarRegistro(estado.perfil?.role === "admin"));
 el("btn-cancelar-registro")?.addEventListener("click", limparFormularioRegistro);
 el("btn-criar-anteriores")?.addEventListener("click", async () => {
@@ -1303,13 +1568,14 @@ el("btn-criar-anteriores")?.addEventListener("click", async () => {
   const usados = new Set(estado.registros.map(r => r.numero));
   const faltantes = Array.from({ length: 32 }, (_, i) => i + 1).filter(n => !usados.has(n));
   if (!faltantes.length) { el("ok-registro").textContent = "Os lugares D-001 a D-032 já existem. ✅"; return; }
-  const { error } = await sb.from("registros_membros").insert(faltantes.map(n => ({
-    numero: n,
-    nome: "A identificar",
-    status: "saiu",
-    observacao: "Registro anterior criado para manter a ordem. Edite a ficha quando identificar o jogador."
-  })));
-  if (error) { el("erro-registro").textContent = "Não consegui criar os lugares anteriores. Tente de novo."; console.error(error); return; }
+  try {
+    await executar(sb.from("registros_membros").insert(faltantes.map(n => ({
+      numero: n,
+      nome: "A identificar",
+      status: "saiu",
+      observacao: "Registro anterior criado para manter a ordem. Edite a ficha quando identificar o jogador."
+    }))).select(), "Criar lugares anteriores");
+  } catch (error) { el("erro-registro").textContent = erroAmigavel(error, "Criar lugares anteriores"); console.error(error); return; }
   await carregarTudo();
   el("ok-registro").textContent = `${faltantes.length} lugar(es) anterior(es) criado(s). ✅`;
 });
@@ -1354,7 +1620,7 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
     const ocupante = estado.registros.find(r => r.numero === numero);
     if (ocupante && ocupante.nome === "A identificar") {
       // Adicionar ocupando um lugar ainda não identificado.
-      ({ error } = await sb.from("registros_membros").update(dados).eq("id", ocupante.id));
+      try { await executar(sb.from("registros_membros").update(dados).eq("id", ocupante.id).select(), "Salvar registro"); } catch (e) { error = e; }
     } else if (ocupante) {
       // Inserir empurrando as fichas seguintes, sem mexer no D-033.
       const porNumero = new Map(estado.registros.map(r => [r.numero, r]));
@@ -1372,24 +1638,26 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
         return;
       }
       if (placeholderParaRemover) {
-        const resultadoRemover = await sb.from("registros_membros").delete().eq("id", placeholderParaRemover.id);
-        if (resultadoRemover.error) { el("erro-registro").textContent = "Não consegui abrir lugar na ordem. Tente de novo."; return; }
+        try {
+          await executar(sb.from("registros_membros").delete().eq("id", placeholderParaRemover.id).select(), "Abrir lugar na ordem");
+        } catch (e) { el("erro-registro").textContent = erroAmigavel(e, "Abrir lugar na ordem"); return; }
       }
       for (let n = livre - 1; n >= numero; n--) {
         const mover = porNumero.get(n);
         if (!mover) continue;
-        const resultadoMover = await sb.from("registros_membros").update({ numero: n + 1 }).eq("id", mover.id);
-        if (resultadoMover.error) { error = resultadoMover.error; break; }
+        try {
+          await executar(sb.from("registros_membros").update({ numero: n + 1 }).eq("id", mover.id).select(), "Mover registro");
+        } catch (e) { error = e; break; }
       }
-      if (!error) ({ error } = await sb.from("registros_membros").insert(dados));
+      if (!error) { try { await executar(sb.from("registros_membros").insert(dados).select(), "Salvar registro"); } catch (e) { error = e; } }
     } else {
-      ({ error } = await sb.from("registros_membros").insert(dados));
+      try { await executar(sb.from("registros_membros").insert(dados).select(), "Salvar registro"); } catch (e) { error = e; }
     }
   } else {
-    ({ error } = await sb.from("registros_membros").update(dados).eq("id", id));
+    try { await executar(sb.from("registros_membros").update(dados).eq("id", id).select(), "Salvar registro"); } catch (e) { error = e; }
   }
   if (error) {
-    el("erro-registro").textContent = (error.message || "").includes("duplicate") || (error.message || "").includes("unique") ? "Esse número já está ocupado. Escolha outro número." : "Não consegui salvar o registro. Tente de novo.";
+    el("erro-registro").textContent = (error.message || "").includes("duplicate") || (error.message || "").includes("unique") ? "Esse número já está ocupado. Escolha outro número." : erroAmigavel(error, "Salvar registro");
     console.error(error);
     return;
   }
@@ -1406,13 +1674,14 @@ function renderizarPermissoes() {
   const caixa = el("lista-permissoes");
   if (!caixa) return;
   if (!temAlgumaPermissao(["permissoes_gerenciar", "patentes_gerenciar"])) { caixa.innerHTML = ""; return; }
-  const podeEditarPermissoes = temPermissao("permissoes_gerenciar");
+  const minhaPatenteSel = patentePermissoesSelecionada === estado.perfil?.patente_id && estado.perfil?.role !== "admin";
+  const podeEditarPermissoes = temPermissao("permissoes_gerenciar") && !minhaPatenteSel;
   const podeGerenciarPatentes = temPermissao("patentes_gerenciar");
   const seletor = el("permissoes-patente");
   if (!patentePermissoesSelecionada && estado.patentes.length) patentePermissoesSelecionada = estado.patentes[0].id;
   seletor.innerHTML = estado.patentes.map(p => `<option value="${p.id}"${p.id === patentePermissoesSelecionada ? " selected" : ""}>${escapar(p.nome)}${p.ativo ? "" : " (inativa)"}</option>`).join("");
   const grupos = [...new Set(estado.permissoesCatalogo.map(p => p.grupo))];
-  caixa.innerHTML = grupos.map(grupo => `
+  caixa.innerHTML = (minhaPatenteSel ? `<p class="dica">🔒 Você não altera as permissões da própria patente.</p>` : "") + grupos.map(grupo => `
     <h3 class="subtitulo-secao">${escapar(grupo)}</h3>
     <ul class="lista">${estado.permissoesCatalogo.filter(p => p.grupo === grupo).map(p => {
       const ligada = estado.patentePermissoes.some(pp => pp.patente_id === patentePermissoesSelecionada && pp.permissao_chave === p.chave && pp.permitido);
@@ -1454,6 +1723,16 @@ el("permissoes-patente")?.addEventListener("change", (ev) => {
   renderizarPermissoes();
 });
 
+function limparFormPatente() {
+  el("patente-editando-id").value = "";
+  el("nova-patente-nome").value = "";
+  el("nova-patente-descricao").value = "";
+  el("patente-form-titulo").textContent = "Nova patente";
+  el("btn-salvar-patente").textContent = "Criar patente";
+  el("btn-cancelar-patente")?.classList.add("oculto");
+}
+el("btn-cancelar-patente")?.addEventListener("click", limparFormPatente);
+
 el("form-nova-patente")?.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
@@ -1462,24 +1741,36 @@ el("form-nova-patente")?.addEventListener("submit", async (ev) => {
   const nome = el("nova-patente-nome").value.trim().toUpperCase();
   const descricao = el("nova-patente-descricao").value.trim();
   if (!nome) { el("erro-patente").textContent = "Digite o nome da patente."; return; }
-  const ordem = (estado.patentes.reduce((max, p) => Math.max(max, p.ordem), 0) || 0) + 1;
-  const { error } = await sb.from("patentes").insert({ nome, ordem, descricao });
-  if (error) {
-    el("erro-patente").textContent = (error.message || "").includes("duplicate") ? "Já existe uma patente com esse nome." : "Não consegui criar a patente. Tente de novo.";
+  const editandoId = el("patente-editando-id").value;
+  try {
+    if (editandoId) {
+      await executar(sb.from("patentes").update({ nome, descricao }).eq("id", editandoId).select(), "Editar patente");
+    } else {
+      const ordem = (estado.patentes.reduce((max, p) => Math.max(max, p.ordem), 0) || 0) + 1;
+      await executar(sb.from("patentes").insert({ nome, ordem, descricao }).select(), "Criar patente");
+    }
+  } catch (erro) {
+    el("erro-patente").textContent = erroAmigavel(erro, editandoId ? "Editar patente" : "Criar patente");
     return;
   }
-  el("nova-patente-nome").value = "";
-  el("nova-patente-descricao").value = "";
+  limparFormPatente();
   await carregarTudo();
-  el("ok-patente").textContent = `Patente ${nome} criada! ✅ Configure as permissões dela acima.`;
+  el("ok-patente").textContent = editandoId ? `Patente ${nome} salva! ✅` : `Patente ${nome} criada! ✅ Configure as permissões dela acima.`;
 });
 
 // ---------- ranking da semana ----------
 
 function renderizarRanking() {
   const caixa = el("ranking-semana");
+  const ehSeguidor = estado.perfil?.tipo_acesso === "seguidor";
+  if (estado.rankingErro && !estado.ranking.length) {
+    caixa.innerHTML = `<p class="vazio">Não consegui carregar o ranking agora.<br><button type="button" class="btn btn-mini btn-primario" data-tentar-ranking="1">Tentar de novo</button></p>`;
+    return;
+  }
   if (!estado.ranking.length) {
-    caixa.innerHTML = `<p class="vazio">Ranking indisponível no momento. Tente recarregar a página.</p>`;
+    caixa.innerHTML = ehSeguidor
+      ? `<p class="vazio">Ninguém pontuou ainda nesta semana. Assim que o Comando confirmar entregas, o ranking aparece aqui. 💀</p>`
+      : `<p class="vazio">Ninguém pontuou ainda nesta semana — registra a primeira entrega e sai na frente! 💀<br><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar entrega</button></p>`;
     return;
   }
   const linhas = estado.ranking
@@ -1503,10 +1794,15 @@ function renderizarRanking() {
   const podio = linhas.slice(0, 3);
   const resto = linhas.slice(3);
 
+  const pendentePorUsuario = new Map();
+  for (const e of [...(estado.todasEntregas || []), ...(estado.minhasEntregas || [])]) {
+    if (statusEntrega(e) !== "pendente") continue;
+    pendentePorUsuario.set(e.user_id, (pendentePorUsuario.get(e.user_id) || 0) + (e.gasolina || 0) + (e.sulfur || 0) + (e.madeira || 0));
+  }
   const itemHtml = (l, posicao) => `
     <li class="${l.user_id === estado.usuario.id ? "ranking-voce" : ""}">
       <div>
-        <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.codigo ? ` <span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : ""}${(l.patente || l.cargo) ? seloCargo(l.patente || l.cargo) : ""}${l.user_id === estado.usuario.id ? ` <span class="status status-completo">Você</span>` : ""}<br>
+        <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.codigo ? ` <span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : ""}${(l.patente || l.cargo) ? seloCargo(l.patente || l.cargo) : ""}${l.user_id === estado.usuario.id ? ` <span class="status status-completo">Você</span>` : ""}${pendentePorUsuario.get(l.user_id) ? ` <span class="status status-andamento">⏳ ${pendentePorUsuario.get(l.user_id)} aguardando</span>` : ""}<br>
         <span class="valores">⛽ ${l.total.gasolina} · 🧪 ${l.total.sulfur} · 🪵 ${l.total.madeira}</span>
       </div>
       <div class="ranking-pct">
@@ -1525,17 +1821,16 @@ function renderizarRanking() {
 // ---------- semanas anteriores ----------
 
 function semanaComDeslocamento(desloc) {
-  const dom = domingoDaSemana(new Date());
-  dom.setDate(dom.getDate() - desloc * 7);
-  const prox = new Date(dom);
-  prox.setDate(prox.getDate() + 7);
-  const sab = new Date(dom);
-  sab.setDate(sab.getDate() + 6);
+  const domAtual = domingoCivil(partesCla());
+  const domUtc = new Date(Date.UTC(domAtual.ano, domAtual.mes - 1, domAtual.dia - desloc * 7));
+  const dom = { ano: domUtc.getUTCFullYear(), mes: domUtc.getUTCMonth() + 1, dia: domUtc.getUTCDate() };
+  const sab = new Date(Date.UTC(dom.ano, dom.mes - 1, dom.dia + 6));
+  const fmt = (a, m, d) => `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${a}`;
   return {
-    inicioData: dataISO(dom),
-    inicioISO: dom.toISOString(),
-    fimISO: prox.toISOString(),
-    texto: `${dom.toLocaleDateString("pt-BR")} a ${sab.toLocaleDateString("pt-BR")}`
+    inicioData: civilISO(dom.ano, dom.mes, dom.dia),
+    inicioISO: instanteCla(dom),
+    fimISO: instanteCla(dom, 7),
+    texto: `${fmt(dom.ano, dom.mes, dom.dia)} a ${fmt(sab.getUTCFullYear(), sab.getUTCMonth() + 1, sab.getUTCDate())}`
   };
 }
 
@@ -1579,7 +1874,7 @@ function renderizarSemanaAnterior(admin) {
     const meuTotal = somarEntregas(entregas);
     caixa.innerHTML = `
       <h3 class="subtitulo-secao">Meu farm (${dados.texto})</h3>
-      ${htmlProgresso(meuTotal, metas)}
+      ${htmlProgresso(meuTotal, metas, somarPendentes(entregas))}
       <h3 class="subtitulo-secao">Minhas entregas</h3>
       ${entregas.length ? `<ul class="lista">${entregas.map(e => `
         <li><div>
@@ -1615,16 +1910,16 @@ function renderizarSemanaAnterior(admin) {
           const total = somarEntregas(porMembro.get(p.id) || []);
           const prog = progressoDe(total, metas);
           return `<tr>
-            <td><strong>${escapar(p.display_name)}</strong>${seloCodigo(p)}${seloPatente(p)}</td>
+            <td data-label="Membro"><strong>${escapar(p.display_name)}</strong>${seloCodigo(p)}${seloPatente(p)}</td>
             ${RECURSOS.map(r => {
               const meta = metas ? metas[r.chave] || 0 : null;
               const feito = total[r.chave] || 0;
-              if (meta === null) return `<td>${feito}</td>`;
+              if (meta === null) return `<td data-label="${r.emoji} ${r.rotulo}">${feito}</td>`;
               const falta = Math.max(meta - feito, 0);
-              return `<td>${feito}/${meta} ${falta > 0 ? `<span class="falta">(falta ${falta})</span>` : `<span class="ok">✓</span>`}</td>`;
+              return `<td data-label="${r.emoji} ${r.rotulo}">${feito}/${meta} ${falta > 0 ? `<span class="falta">(falta ${falta})</span>` : `<span class="ok">✓</span>`}</td>`;
             }).join("")}
-            <td>${metas ? prog.pct + "%" : "—"}</td>
-            <td><span class="status status-${prog.status}">${prog.rotuloStatus}</span></td>
+            <td data-label="Progresso">${metas ? prog.pct + "%" : "—"}</td>
+            <td data-label="Status"><span class="status status-${prog.status}">${prog.rotuloStatus}</span></td>
           </tr>`;
         }).join("")}
       </tbody>
@@ -1641,6 +1936,53 @@ function renderizarSemanaAnterior(admin) {
 
 // ---------- ações ----------
 
+function valoresFormEntrega() {
+  return {
+    gasolina: numeroInteiro(el("ent-gasolina").value),
+    sulfur: numeroInteiro(el("ent-sulfur").value),
+    madeira: numeroInteiro(el("ent-madeira").value)
+  };
+}
+function somasSemEdicao() {
+  const lista = estado.minhasEntregas.filter(e => String(e.id) !== String(estado.editandoId || ""));
+  return { aprovado: somarEntregas(lista), pendente: somarPendentes(lista) };
+}
+function faltaRecurso(chave) {
+  if (!estado.metas) return 0;
+  const { aprovado, pendente } = somasSemEdicao();
+  return Math.max((estado.metas[chave] || 0) - aprovado[chave] - pendente[chave], 0);
+}
+function atualizarConfirmacaoEntrega() {
+  const caixa = el("confirmacao-entrega");
+  if (!caixa) return;
+  const v = valoresFormEntrega();
+  const lider = el("ent-lider")?.value || "";
+  const { aprovado, pendente } = somasSemEdicao();
+  const faltaDepois = RECURSOS.map(r => estado.metas
+    ? `${r.emoji} ${Math.max((estado.metas[r.chave] || 0) - aprovado[r.chave] - pendente[r.chave] - v[r.chave], 0)}`
+    : "").filter(Boolean).join(" · ");
+  caixa.textContent = `Registrar ⛽ ${v.gasolina} · 🧪 ${v.sulfur} · 🪵 ${v.madeira} para ${lider || "— escolha o Comando —"}${estado.metas ? ` — após confirmação, faltam ${faltaDepois}` : ""}`;
+}
+function erroEntrega(mensagem, campoId) {
+  const erro = el("erro-entrega");
+  erro.textContent = mensagem;
+  const campo = campoId ? el(campoId) : null;
+  if (campo) {
+    campo.classList.add("campo-erro");
+    campo.scrollIntoView({ behavior: "smooth", block: "center" });
+    campo.focus({ preventScroll: true });
+    setTimeout(() => campo.classList.remove("campo-erro"), 3000);
+  } else {
+    erro.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+["ent-gasolina", "ent-sulfur", "ent-madeira"].forEach(id => {
+  el(id)?.addEventListener("focus", (ev) => ev.target.select());
+});
+el("form-entrega")?.addEventListener("input", atualizarConfirmacaoEntrega);
+el("form-entrega")?.addEventListener("change", atualizarConfirmacaoEntrega);
+el("resumo-rapido")?.addEventListener("click", () => el("cartao-progresso")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+
 el("form-entrega").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
@@ -1653,32 +1995,32 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const cargo = el("ent-lider").selectedOptions[0]?.dataset.cargo || null;
   const observacao = el("ent-observacao").value.trim() || null;
   if (gasolina + sulfur + madeira === 0) {
-    el("erro-entrega").textContent = "Informe pelo menos um recurso maior que zero.";
+    erroEntrega("Informe pelo menos um recurso maior que zero.", "ent-gasolina");
     return;
   }
   if (!lider) {
-    el("erro-entrega").textContent = estado.lideres.length
+    erroEntrega(estado.lideres.length
       ? "Selecione pra qual Comando você entregou."
-      : "Nenhum Comando cadastrado ainda. Avise o Comando do clã pra cadastrar os oficiais no site.";
+      : "Nenhum Comando cadastrado ainda. Avise o Comando do clã pra cadastrar os oficiais no site.", "ent-lider");
     return;
   }
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
-  let error;
-  if (estado.editandoId) {
-    ({ error } = await sb.from("deliveries")
-      .update({ gasolina, sulfur, madeira, lider, cargo, observacao })
-      .eq("id", estado.editandoId));
-  } else {
-    ({ error } = await sb.from("deliveries").insert({
-      user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo, observacao
-    }));
-  }
+  let error = null;
+  try {
+    if (estado.editandoId) {
+      await executar(sb.from("deliveries")
+        .update({ gasolina, sulfur, madeira, lider, cargo, observacao })
+        .eq("id", estado.editandoId).select(), "Salvar entrega");
+    } else {
+      await executar(sb.from("deliveries").insert({
+        user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo, observacao
+      }).select(), "Registrar entrega");
+    }
+  } catch (e) { error = e; }
   btn.disabled = false;
   if (error) {
-    el("erro-entrega").textContent = estado.editandoId
-      ? "Não consegui salvar as alterações. Tente de novo."
-      : "Não consegui registrar. Tente de novo.";
+    erroEntrega(erroAmigavel(error, estado.editandoId ? "Salvar alterações" : "Registrar entrega"));
     console.error(error);
     return;
   }
@@ -1686,19 +2028,32 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const origem = estado.origemEdicao;
   const admin = estado.perfil?.role === "admin";
   sairModoEdicao();
-  el("ent-gasolina").value = 0;
-  el("ent-sulfur").value = 0;
-  el("ent-madeira").value = 0;
+  el("ent-gasolina").value = "";
+  el("ent-sulfur").value = "";
+  el("ent-madeira").value = "";
   el("ent-observacao").value = "";
   await carregarTudo();
+  const aprovadoAgora = somarEntregas(estado.minhasEntregas);
+  const pendenteAgora = somarPendentes(estado.minhasEntregas);
+  const projecao = estado.metas
+    ? ` Quando confirmar, você chega a ⛽ ${aprovadoAgora.gasolina + pendenteAgora.gasolina} de ${estado.metas.gasolina || 0}.`
+    : "";
+  const cartao = el("cartao-confirmacao");
   if (eraEdicao) {
     mostrarPainel(origem);
     el("ok-entrega").textContent = admin
       ? "Alterações salvas! ✅"
       : "Alterações salvas! ⏳ A entrega voltou pra confirmação do Comando.";
+    if (cartao) cartao.classList.add("oculto");
   } else {
-    el("ok-entrega").textContent = `Entrega registrada para ${lider}! ⏳ Ela conta pra meta assim que o Comando confirmar a entrega.`;
+    el("ok-entrega").textContent = "";
+    if (cartao) {
+      cartao.textContent = `✅ Entrega registrada: ⛽ ${gasolina} · 🧪 ${sulfur} · 🪵 ${madeira} para ${lider} — aguardando confirmação do Comando.${projecao}`;
+      cartao.classList.remove("oculto");
+      cartao.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
   }
+  atualizarConfirmacaoEntrega();
 });
 
 // ---------- editar entrega ----------
@@ -1714,9 +2069,9 @@ function sairModoEdicao() {
 function entrarModoEdicao(entrega, origem) {
   estado.editandoId = entrega.id;
   estado.origemEdicao = origem;
-  el("ent-gasolina").value = entrega.gasolina || 0;
-  el("ent-sulfur").value = entrega.sulfur || 0;
-  el("ent-madeira").value = entrega.madeira || 0;
+  el("ent-gasolina").value = entrega.gasolina || "";
+  el("ent-sulfur").value = entrega.sulfur || "";
+  el("ent-madeira").value = entrega.madeira || "";
   el("ent-observacao").value = entrega.observacao || "";
   const seletor = el("ent-lider");
   if (entrega.lider && ![...seletor.options].some(o => o.value === entrega.lider)) {
@@ -1736,6 +2091,8 @@ function entrarModoEdicao(entrega, origem) {
   el("btn-cancelar-edicao").classList.remove("oculto");
   el("erro-entrega").textContent = "";
   el("ok-entrega").textContent = "";
+  el("cartao-confirmacao")?.classList.add("oculto");
+  atualizarConfirmacaoEntrega();
   mostrarPainel("painel-registrar");
   window.scrollTo(0, 0);
 }
@@ -1743,11 +2100,12 @@ function entrarModoEdicao(entrega, origem) {
 el("btn-cancelar-edicao").addEventListener("click", () => {
   const origem = estado.origemEdicao;
   sairModoEdicao();
-  el("ent-gasolina").value = 0;
-  el("ent-sulfur").value = 0;
-  el("ent-madeira").value = 0;
+  el("ent-gasolina").value = "";
+  el("ent-sulfur").value = "";
+  el("ent-madeira").value = "";
   el("ent-observacao").value = "";
   el("erro-entrega").textContent = "";
+  atualizarConfirmacaoEntrega();
   mostrarPainel(origem);
 });
 
@@ -1759,11 +2117,12 @@ el("form-lider").addEventListener("submit", async (ev) => {
   const nome = el("novo-lider").value.trim();
   if (!nome) { el("erro-lider").textContent = "Digite o nick do oficial."; return; }
   const cargo = el("novo-lider-cargo").value;
-  const { error } = await sb.from("lideres").insert({ nome, cargo });
-  if (error) {
+  try {
+    await executar(sb.from("lideres").insert({ nome, cargo }).select(), "Adicionar oficial");
+  } catch (error) {
     el("erro-lider").textContent = (error.message || "").includes("duplicate")
       ? "Esse oficial já está cadastrado no Comando."
-      : "Não consegui adicionar. Tente de novo.";
+      : erroAmigavel(error, "Adicionar oficial");
     console.error(error);
     return;
   }
@@ -1786,13 +2145,14 @@ el("form-codigo-entrada").addEventListener("submit", async (ev) => {
   const usosMaxTexto = el("novo-codigo-usos").value.trim();
   const usosMax = usosMaxTexto ? parseInt(usosMaxTexto, 10) : null;
   if (usosMaxTexto && (!Number.isInteger(usosMax) || usosMax < 1)) { el("erro-codigo-entrada").textContent = "O limite de usos precisa ser um número maior que zero."; return; }
-  const { error } = await sb.from("codigos_entrada").insert({
-    codigo,
-    descricao: el("novo-codigo-descricao").value.trim(),
-    usos_max: usosMax,
-    created_by: estado.perfil?.id || null
-  });
-  if (error) { el("erro-codigo-entrada").textContent = error.code === "23505" ? "Esse código já existe. Escolha outro." : "Não consegui criar o código. Tente de novo."; return; }
+  try {
+    await executar(sb.from("codigos_entrada").insert({
+      codigo,
+      descricao: el("novo-codigo-descricao").value.trim(),
+      usos_max: usosMax,
+      created_by: estado.perfil?.id || null
+    }).select(), "Criar código");
+  } catch (error) { el("erro-codigo-entrada").textContent = error.code === "23505" ? "Esse código já existe. Escolha outro." : erroAmigavel(error, "Criar código"); return; }
   el("ok-codigo-entrada").textContent = `Código ${codigo} criado! Passe só para os membros do clã.`;
   ev.target.reset();
   await carregarTudo();
@@ -1826,12 +2186,15 @@ el("form-dia-sem-farm").addEventListener("submit", async (ev) => {
   if (!data) { el("erro-dia-sem-farm").textContent = "Escolha o dia do evento."; return; }
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
-  const { error } = await sb.from("dias_sem_farm").insert({ data, motivo });
+  let error = null;
+  try {
+    await executar(sb.from("dias_sem_farm").insert({ data, motivo }).select(), "Marcar dia sem farm");
+  } catch (e) { error = e; }
   btn.disabled = false;
   if (error) {
     el("erro-dia-sem-farm").textContent = error.code === "23505"
       ? "Esse dia já está marcado como dia sem farm."
-      : "Não consegui marcar o dia. Tente de novo.";
+      : erroAmigavel(error, "Marcar dia sem farm");
     console.error(error);
     return;
   }
@@ -1840,20 +2203,38 @@ el("form-dia-sem-farm").addEventListener("submit", async (ev) => {
   el("ok-dia-sem-farm").textContent = `Dia ${formatarDataCurta(data)} marcado: farm não obrigatório 🎉`;
 });
 
+async function repetirMeta() {
+  if (!sb || !estado.metasAnteriores) return;
+  const semana = semanaAtual();
+  try {
+    await executar(sb.from("weekly_goals").upsert({
+      week_start: semana.inicioData,
+      gasolina: estado.metasAnteriores.gasolina || 0,
+      sulfur: estado.metasAnteriores.sulfur || 0,
+      madeira: estado.metasAnteriores.madeira || 0
+    }, { onConflict: "week_start" }).select(), "Repetir meta");
+  } catch (erro) { avisarErro(erro, "Repetir meta"); return; }
+  await carregarTudo();
+  el("ok-metas").textContent = "Meta repetida da semana passada! ✅";
+  mostrarAviso("🎯 Meta da semana definida (repetida da semana passada).", "painel-metas");
+}
+el("btn-repetir-meta")?.addEventListener("click", repetirMeta);
+
 el("form-metas").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
   el("erro-metas").textContent = "";
   el("ok-metas").textContent = "";
   const semana = semanaAtual();
-  const { error } = await sb.from("weekly_goals").upsert({
-    week_start: semana.inicioData,
-    gasolina: numeroInteiro(el("meta-gasolina").value),
-    sulfur: numeroInteiro(el("meta-sulfur").value),
-    madeira: numeroInteiro(el("meta-madeira").value)
-  }, { onConflict: "week_start" });
-  if (error) {
-    el("erro-metas").textContent = "Não consegui salvar as metas. Tente de novo.";
+  try {
+    await executar(sb.from("weekly_goals").upsert({
+      week_start: semana.inicioData,
+      gasolina: numeroInteiro(el("meta-gasolina").value),
+      sulfur: numeroInteiro(el("meta-sulfur").value),
+      madeira: numeroInteiro(el("meta-madeira").value)
+    }, { onConflict: "week_start" }).select(), "Salvar metas");
+  } catch (error) {
+    el("erro-metas").textContent = erroAmigavel(error, "Salvar metas");
     console.error(error);
     return;
   }
@@ -1889,9 +2270,10 @@ document.addEventListener("change", async (ev) => {
     const chave = sel.dataset.permissaoChave;
     const permitido = sel.checked;
     sel.disabled = true;
-    const { error } = await sb.from("patente_permissoes").upsert({ patente_id: patenteId, permissao_chave: chave, permitido }, { onConflict: "patente_id,permissao_chave" });
+    try {
+      await executar(sb.from("patente_permissoes").upsert({ patente_id: patenteId, permissao_chave: chave, permitido }, { onConflict: "patente_id,permissao_chave" }).select(), "Alterar permissão");
+    } catch (erro) { sel.disabled = false; sel.checked = !permitido; avisarErro(erro, "Alterar permissão"); return; }
     sel.disabled = false;
-    if (error) { sel.checked = !permitido; alert("Não consegui alterar a permissão. Tente de novo."); return; }
     const existente = estado.patentePermissoes.find(pp => pp.patente_id === patenteId && pp.permissao_chave === chave);
     if (existente) existente.permitido = permitido;
     else estado.patentePermissoes.push({ patente_id: patenteId, permissao_chave: chave, permitido });
@@ -1906,9 +2288,10 @@ document.addEventListener("change", async (ev) => {
     const oficial = estado.lideres.find(l => String(l.id) === id);
     const anterior = oficial?.cargo || "COMANDO";
     sel.disabled = true;
-    const { error } = await sb.from("lideres").update({ cargo: novo }).eq("id", id);
+    try {
+      await executar(sb.from("lideres").update({ cargo: novo }).eq("id", id).select(), "Alterar patente");
+    } catch (erro) { sel.disabled = false; sel.value = anterior; avisarErro(erro, "Alterar patente"); return; }
     sel.disabled = false;
-    if (error) { sel.value = anterior; alert("Não consegui alterar a patente. Tente de novo."); return; }
     if (oficial) oficial.cargo = novo;
     renderizarTudo(true);
     mostrarSalvo(document.querySelector(`[data-patente-lider="${id}"]`));
@@ -1918,9 +2301,10 @@ document.addEventListener("change", async (ev) => {
     const registro = estado.registros.find(r => String(r.id) === id);
     const anterior = registro?.status || "";
     sel.disabled = true;
-    const { error } = await sb.from("registros_membros").update({ status: sel.value }).eq("id", id);
+    try {
+      await executar(sb.from("registros_membros").update({ status: sel.value }).eq("id", id).select(), "Alterar status");
+    } catch (erro) { sel.disabled = false; sel.value = anterior; avisarErro(erro, "Alterar status"); return; }
     sel.disabled = false;
-    if (error) { sel.value = anterior; alert("Não consegui alterar o status. Tente de novo."); return; }
     if (registro) registro.status = sel.value;
     renderizarRegistro(estado.perfil?.role === "admin");
     return;
@@ -1932,9 +2316,10 @@ document.addEventListener("change", async (ev) => {
     const anterior = membro?.patente_id || "";
     sel.disabled = true;
     const patente = patentePorId(novo);
-    const { error } = await sb.from("profiles").update({ patente_id: novo, cargo: patente?.nome || null }).eq("id", id);
+    try {
+      await executar(sb.from("profiles").update({ patente_id: novo, cargo: patente?.nome || null }).eq("id", id).select(), "Alterar patente");
+    } catch (erro) { sel.disabled = false; sel.value = anterior; avisarErro(erro, "Alterar patente"); return; }
     sel.disabled = false;
-    if (error) { sel.value = anterior; alert("Não consegui alterar a patente. Tente de novo."); return; }
     if (membro) { membro.patente_id = novo; membro.cargo = patente?.nome || null; }
     renderizarTudo(true);
     mostrarSalvo(document.querySelector(`[data-patente-membro="${id}"]`));
@@ -1944,14 +2329,105 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-chip],[data-completar],[data-copiar-convite],[data-vincular-oficial]");
   if (!alvo) return;
 
   if (alvo.dataset.salvarIdOxide) {
     const novoId = el("meu-id-oxide").value.trim();
-    const { error } = await sb.rpc("salvar_meu_id_oxide", { p_id_oxide: novoId });
-    if (error) { alert("Não consegui salvar seu ID no Oxide. Tente de novo."); return; }
+    const confirmar = alvo.dataset.confirmarTroca === "1";
+    alvo.disabled = true;
+    const { error } = await sb.rpc("salvar_meu_id_oxide", { p_id_oxide: novoId, p_confirmar: confirmar });
+    alvo.disabled = false;
+    if (error) {
+      const bruto = (error.message || "").trim();
+      const msg = bruto.toLowerCase();
+      const prefixo = msg.split(":")[0];
+      const detalhe = bruto.includes(":") ? bruto.slice(bruto.indexOf(":") + 1).trim() : "";
+      if (prefixo === "id_vinculado" && !confirmar) {
+        const fichaAtual = estado.registros.find(r => normalizarNick(r.id_oxide) === normalizarNick(estado.perfil?.id_oxide));
+        alvo.dataset.confirmarTroca = "1";
+        alvo.textContent = `Sua ficha ${fichaAtual?.codigo || ""} vai desligar desta conta. Toque de novo pra trocar.`;
+        alvo.classList.add("btn-confirmar-exclusao");
+        setTimeout(() => {
+          if (alvo.isConnected) { alvo.dataset.confirmarTroca = ""; alvo.textContent = "Salvar ID"; alvo.classList.remove("btn-confirmar-exclusao"); }
+        }, 6000);
+        return;
+      }
+      const texto = prefixo === "id_duplicado" || msg.includes("duplicate") || msg.includes("unique")
+        ? (detalhe || "Esse ID já está em outra conta. Confira os números ou fale com o Comando.")
+        : prefixo === "formato"
+          ? (detalhe || "Formato de ID inválido. Confira o número do seu perfil no jogo.")
+          : erroAmigavel(error, "Salvar ID");
+      const erroId = el("erro-meu-id");
+      if (erroId) erroId.textContent = texto; else mostrarAviso("⚠️ " + texto);
+      return;
+    }
+    alvo.dataset.confirmarTroca = "";
     await carregarTudo();
+    const okId = el("ok-meu-id");
+    if (okId) okId.textContent = novoId ? `ID salvo ✓ ${novoId}` : "ID removido ✓";
+    mostrarAviso(novoId ? `🪪 ID salvo ✓ ${novoId}` : "ID removido ✓", "painel-registro");
+    return;
+  }
+  if (alvo.dataset.pedirAjudaId) {
+    const texto = `💀 Comando, meu ID no Oxide é ${estado.perfil?.id_oxide || ""} (nick ${estado.perfil?.display_name || ""}) e minha ficha não apareceu no DEAD FARM. Podem completar minha ficha?`;
+    try { await navigator.clipboard.writeText(texto); } catch {
+      const area = document.createElement("textarea"); area.value = texto; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
+    }
+    mostrarAviso("📋 Pedido copiado! Cola no grupo do clã.", "painel-registro");
+    return;
+  }
+  if (alvo.dataset.irPainel) {
+    mostrarPainel(alvo.dataset.irPainel);
+    fecharMenu();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (alvo.dataset.verPendencias) {
+    document.querySelector(".pendencias-extras")?.classList.remove("oculto");
+    alvo.classList.add("oculto");
+    return;
+  }
+  if (alvo.dataset.repetirMeta) { await repetirMeta(); return; }
+  if (alvo.dataset.tentarRanking) { await carregarTudo(); return; }
+  if (alvo.dataset.chip) {
+    const [chave, valor] = alvo.dataset.chip.split(":");
+    const campo = el(`ent-${chave}`);
+    campo.value = numeroInteiro(campo.value) + Number.parseInt(valor, 10);
+    atualizarConfirmacaoEntrega();
+    return;
+  }
+  if (alvo.dataset.completar) {
+    const chave = alvo.dataset.completar;
+    const campo = el(`ent-${chave}`);
+    const atual = numeroInteiro(campo.value);
+    campo.value = atual + faltaRecurso(chave);
+    atualizarConfirmacaoEntrega();
+    return;
+  }
+  if (alvo.dataset.copiarConvite) {
+    const lider = estado.lideres.find(l => String(l.id) === alvo.dataset.copiarConvite);
+    const codigo = estado.codigosEntrada.find(c => c.ativo)?.codigo || "";
+    const texto = `💀 ${lider?.nome || "Oficial"}, entra no DEAD FARM, o site oficial do farm do Clã Dead: https://deadfarm.vercel.app
+Cria sua conta com o código de membro: ${codigo}
+No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra sua carteirinha aparecer. Depois avisa o Comando pra aprovar.`;
+    try { await navigator.clipboard.writeText(texto); } catch {
+      const area = document.createElement("textarea"); area.value = texto; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
+    }
+    alvo.textContent = "Convite copiado ✓";
+    return;
+  }
+  if (alvo.dataset.vincularOficial) {
+    const lider = estado.lideres.find(l => String(l.id) === alvo.dataset.vincularOficial);
+    const perfil = lider ? perfilDoOficial(lider) : null;
+    const ficha = lider ? estado.registros.find(r => normalizarNick(r.nick_oxide) === normalizarNick(lider.nome)) : null;
+    if (!perfil || !ficha) return;
+    alvo.disabled = true;
+    try {
+      await executar(sb.from("registros_membros").update({ id_oxide: perfil.id_oxide }).eq("id", ficha.id).select(), "Vincular ID");
+    } catch (erro) { avisarErro(erro, "Vincular ID"); alvo.disabled = false; return; }
+    await carregarTudo();
+    mostrarAviso(`🪪 ID vinculado à ficha ${ficha.codigo} ✓`, "painel-registro");
     return;
   }
   if (alvo.dataset.carteirinha) {
@@ -1970,8 +2446,9 @@ document.addEventListener("click", async (ev) => {
     const patenteId = document.querySelector(`[data-patente-seguidor="${id}"]`)?.value || null;
     if (!seguidor) return;
     if (!confirm(`Tornar ${seguidor.display_name} membro do clã? Ele recebe a patente escolhida e o próximo número oficial.`)) return;
-    const { error } = await sb.from("profiles").update({ tipo_acesso: "membro", approved: true, patente_id: patenteId, convite_status: "valido" }).eq("id", id);
-    if (error) { alert("Não consegui tornar membro. Tente de novo."); return; }
+    try {
+      await executar(sb.from("profiles").update({ tipo_acesso: "membro", approved: true, patente_id: patenteId, convite_status: "valido" }).eq("id", id).select(), "Tornar membro");
+    } catch (erro) { avisarErro(erro, "Tornar membro"); return; }
     await carregarTudo();
     return;
   }
@@ -1980,20 +2457,22 @@ document.addEventListener("click", async (ev) => {
     const seguidor = estado.todosPerfis.find(p => p.id === id);
     if (!seguidor) return;
     if (!confirm(`Remover o acesso de ${seguidor.display_name}? A conta de seguidor será apagada.`)) return;
-    const { error } = await sb.from("profiles").delete().eq("id", id);
-    if (error) { alert("Não consegui remover. Tente de novo."); return; }
+    try {
+      await executar(sb.from("profiles").delete().eq("id", id).select(), "Remover seguidor");
+    } catch (erro) { avisarErro(erro, "Remover seguidor"); return; }
     await carregarTudo();
     return;
   }
   if (alvo.dataset.copiarCodigo) {
-    try { await navigator.clipboard.writeText(alvo.dataset.copiarCodigo); alvo.textContent = "Copiado ✓"; } catch { alert(alvo.dataset.copiarCodigo); }
+    try { await navigator.clipboard.writeText(alvo.dataset.copiarCodigo); alvo.textContent = "Copiado ✓"; } catch { mostrarAviso(alvo.dataset.copiarCodigo); }
     return;
   }
   if (alvo.dataset.alternarCodigo) {
     const codigo = estado.codigosEntrada.find(c => c.id === alvo.dataset.alternarCodigo);
     if (!codigo) return;
-    const { error } = await sb.from("codigos_entrada").update({ ativo: !codigo.ativo }).eq("id", codigo.id);
-    if (error) { alert("Não consegui alterar o código. Tente de novo."); return; }
+    try {
+      await executar(sb.from("codigos_entrada").update({ ativo: !codigo.ativo }).eq("id", codigo.id).select(), "Alterar código");
+    } catch (erro) { avisarErro(erro, "Alterar código"); return; }
     await carregarTudo();
     return;
   }
@@ -2001,8 +2480,9 @@ document.addEventListener("click", async (ev) => {
     const codigo = estado.codigosEntrada.find(c => c.id === alvo.dataset.excluirCodigo);
     if (!codigo) return;
     if (!confirm(`Excluir o código ${codigo.codigo}? Quem tiver esse código não entra mais como membro.`)) return;
-    const { error } = await sb.from("codigos_entrada").delete().eq("id", codigo.id);
-    if (error) { alert("Não consegui excluir o código. Tente de novo."); return; }
+    try {
+      await executar(sb.from("codigos_entrada").delete().eq("id", codigo.id).select(), "Excluir código");
+    } catch (erro) { avisarErro(erro, "Excluir código"); return; }
     await carregarTudo();
     return;
   }
@@ -2011,27 +2491,27 @@ document.addEventListener("click", async (ev) => {
     const selPatente = document.querySelector(`[data-patente-aprovacao="${alvo.dataset.aprovar}"]`);
     const patenteId = selPatente?.value || estado.patentes.find(p => p.nome === "SOLDADO")?.id || null;
     const patente = patentePorId(patenteId);
-    const { error } = await sb.from("profiles")
-      .update({ approved: true, patente_id: patenteId, cargo: patente?.nome || "SOLDADO" }).eq("id", alvo.dataset.aprovar);
-    if (error) { alert("Não consegui aprovar. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("profiles").update({ approved: true, patente_id: patenteId, cargo: patente?.nome || "SOLDADO" }).eq("id", alvo.dataset.aprovar).select(), "Aprovar cadastro");
+    } catch (erro) { avisarErro(erro, "Aprovar cadastro"); alvo.disabled = false; return; }
     await carregarTudo();
   }
 
   if (alvo.dataset.reprovar) {
     if (!confirm("Reprovar este cadastro? O perfil será excluído e a pessoa precisará se cadastrar de novo.")) return;
     alvo.disabled = true;
-    const { error } = await sb.from("profiles")
-      .delete().eq("id", alvo.dataset.reprovar);
-    if (error) { alert("Não consegui reprovar. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("profiles").delete().eq("id", alvo.dataset.reprovar).select(), "Reprovar cadastro");
+    } catch (erro) { avisarErro(erro, "Reprovar cadastro"); alvo.disabled = false; return; }
     await carregarTudo();
   }
 
   if (alvo.dataset.removerAcesso) {
     if (!confirm("Remover o acesso deste membro? Ele volta pra lista de aguardando aprovação.")) return;
     alvo.disabled = true;
-    const { error } = await sb.from("profiles")
-      .update({ approved: false }).eq("id", alvo.dataset.removerAcesso);
-    if (error) { alert("Não consegui remover. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("profiles").update({ approved: false }).eq("id", alvo.dataset.removerAcesso).select(), "Remover acesso");
+    } catch (erro) { avisarErro(erro, "Remover acesso"); alvo.disabled = false; return; }
     await carregarTudo();
   }
 
@@ -2039,6 +2519,19 @@ document.addEventListener("click", async (ev) => {
     const todas = estado.perfil?.role === "admin" ? estado.todasEntregas : estado.minhasEntregas;
     const entrega = todas.find(e => String(e.id) === alvo.dataset.editarEntrega);
     if (!entrega) return;
+    if (statusEntrega(entrega) === "aprovada" && alvo.dataset.confirmarEdicao !== "1") {
+      alvo.dataset.confirmarEdicao = "1";
+      alvo.textContent = "Editar volta pra análise. Toque de novo.";
+      alvo.classList.add("btn-confirmar-exclusao");
+      setTimeout(() => {
+        if (alvo.isConnected && alvo.dataset.confirmarEdicao === "1") {
+          alvo.dataset.confirmarEdicao = "";
+          alvo.textContent = "Editar";
+          alvo.classList.remove("btn-confirmar-exclusao");
+        }
+      }, 5000);
+      return;
+    }
     const origem = alvo.closest("#painel-historico-geral") ? "painel-historico-geral" : "painel-historico";
     entrarModoEdicao(entrega, origem);
     return;
@@ -2063,7 +2556,7 @@ document.addEventListener("click", async (ev) => {
     const { data: excluidas, error } = await sb.from("deliveries")
       .delete().eq("id", alvo.dataset.excluirEntrega).select("id");
     if (error || !excluidas?.length) {
-      alert("Não consegui excluir esta entrega. Ela pode já ter sido confirmada pelo Comando — atualize a página e tente de novo.");
+      mostrarAviso(error ? "⚠️ " + erroAmigavel(error, "Excluir entrega") : "⚠️ Excluir entrega: nada foi alterado — ela pode já ter sido confirmada pelo Comando.");
       alvo.disabled = false;
       alvo.dataset.confirmarExclusao = "";
       alvo.textContent = "Excluir";
@@ -2071,31 +2564,32 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     await carregarTudo();
-    alert("Entrega excluída ✅");
+    mostrarAviso("Entrega excluída ✅");
   }
 
   if (alvo.dataset.excluirDiaSemFarm) {
     alvo.disabled = true;
-    const { error } = await sb.from("dias_sem_farm").delete().eq("data", alvo.dataset.excluirDiaSemFarm);
-    if (error) { alert("Não consegui remover o dia sem farm. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("dias_sem_farm").delete().eq("data", alvo.dataset.excluirDiaSemFarm).select(), "Remover dia sem farm");
+    } catch (erro) { avisarErro(erro, "Remover dia sem farm"); alvo.disabled = false; return; }
     await carregarTudo();
     return;
   }
 
   if (alvo.dataset.aprovarEntrega) {
     alvo.disabled = true;
-    const { error } = await sb.from("deliveries")
-      .update({ status: "aprovada" }).eq("id", alvo.dataset.aprovarEntrega);
-    if (error) { alert("Não consegui aprovar. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("deliveries").update({ status: "aprovada" }).eq("id", alvo.dataset.aprovarEntrega).select(), "Aprovar entrega");
+    } catch (erro) { avisarErro(erro, "Aprovar entrega"); alvo.disabled = false; return; }
     await carregarTudo();
   }
 
   if (alvo.dataset.rejeitarEntrega) {
     if (!confirm("Rejeitar esta entrega? Ela não vai contar pra meta do membro.")) return;
     alvo.disabled = true;
-    const { error } = await sb.from("deliveries")
-      .update({ status: "rejeitada" }).eq("id", alvo.dataset.rejeitarEntrega);
-    if (error) { alert("Não consegui rejeitar. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("deliveries").update({ status: "rejeitada" }).eq("id", alvo.dataset.rejeitarEntrega).select(), "Rejeitar entrega");
+    } catch (erro) { avisarErro(erro, "Rejeitar entrega"); alvo.disabled = false; return; }
     await carregarTudo();
   }
 
@@ -2109,30 +2603,33 @@ document.addEventListener("click", async (ev) => {
     if (!registro) return;
     if (!confirm(`Excluir o registro ${registro.codigo} (${registro.nome})? O número ficará livre.`)) return;
     alvo.disabled = true;
-    const { error } = await sb.from("registros_membros").delete().eq("id", registro.id);
-    if (error) { alert("Não consegui excluir o registro. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("registros_membros").delete().eq("id", registro.id).select(), "Excluir registro");
+    } catch (erro) { avisarErro(erro, "Excluir registro"); alvo.disabled = false; return; }
     await carregarTudo();
     return;
   }
   if (alvo.dataset.editarPatente) {
     const p = patentePorId(alvo.dataset.editarPatente);
     if (!p) return;
-    const nome = prompt("Nome da patente:", p.nome);
-    if (nome === null) return;
-    const descricao = prompt("Descrição/funções da patente:", p.descricao || "");
-    if (descricao === null) return;
-    alvo.disabled = true;
-    const { error } = await sb.from("patentes").update({ nome: nome.trim().toUpperCase(), descricao: descricao.trim() }).eq("id", p.id);
-    if (error) { alert("Não consegui editar a patente. Tente de novo."); alvo.disabled = false; return; }
-    await carregarTudo();
+    el("patente-editando-id").value = p.id;
+    el("nova-patente-nome").value = p.nome;
+    el("nova-patente-descricao").value = p.descricao || "";
+    el("patente-form-titulo").textContent = `Editar patente ${p.nome}`;
+    el("btn-salvar-patente").textContent = "Salvar patente";
+    el("btn-cancelar-patente")?.classList.remove("oculto");
+    el("erro-patente").textContent = "";
+    el("form-nova-patente")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    el("nova-patente-nome").focus({ preventScroll: true });
     return;
   }
   if (alvo.dataset.alternarPatente) {
     const p = patentePorId(alvo.dataset.alternarPatente);
     if (!p) return;
     alvo.disabled = true;
-    const { error } = await sb.from("patentes").update({ ativo: !p.ativo }).eq("id", p.id);
-    if (error) { alert("Não consegui alterar a patente. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("patentes").update({ ativo: !p.ativo }).eq("id", p.id).select(), "Alterar patente");
+    } catch (erro) { avisarErro(erro, "Alterar patente"); alvo.disabled = false; return; }
     await carregarTudo();
     return;
   }
@@ -2141,17 +2638,18 @@ document.addEventListener("click", async (ev) => {
     if (!p) return;
     if (!confirm(`Excluir a patente ${p.nome}? As permissões dela também serão removidas.`)) return;
     alvo.disabled = true;
-    const { error } = await sb.from("patentes").delete().eq("id", p.id);
-    if (error) { alert("Não consegui excluir a patente. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("patentes").delete().eq("id", p.id).select(), "Excluir patente");
+    } catch (erro) { avisarErro(erro, "Excluir patente"); alvo.disabled = false; return; }
     await carregarTudo();
     return;
   }
   if (alvo.dataset.excluirLider) {
     if (!confirm("Remover este oficial do Comando? As entregas já registradas pra ele continuam no histórico.")) return;
     alvo.disabled = true;
-    const { error } = await sb.from("lideres")
-      .delete().eq("id", alvo.dataset.excluirLider);
-    if (error) { alert("Não consegui remover. Tente de novo."); alvo.disabled = false; return; }
+    try {
+      await executar(sb.from("lideres").delete().eq("id", alvo.dataset.excluirLider).select(), "Remover oficial");
+    } catch (erro) { avisarErro(erro, "Remover oficial"); alvo.disabled = false; return; }
     await carregarTudo();
   }
 });
@@ -2340,10 +2838,71 @@ function eventoAoVivo(tabela, payload) {
     }
   }
   clearTimeout(timerAoVivo);
-  timerAoVivo = setTimeout(atualizarAoVivo, 700);
+  timerAoVivo = setTimeout(() => atualizarAoVivo(tabela), 700);
 }
 
-async function atualizarAoVivo() {
+function capturarInputs() {
+  const valores = {};
+  document.querySelectorAll("#tela-app input[id], #tela-app select[id], #tela-app textarea[id]").forEach(campo => {
+    valores[campo.id] = campo.value;
+  });
+  const focado = document.activeElement;
+  return {
+    valores,
+    focoId: focado && focado.id ? focado.id : "",
+    selecao: focado && typeof focado.selectionStart === "number" ? [focado.selectionStart, focado.selectionEnd] : null
+  };
+}
+function restaurarInputs(snap) {
+  if (!snap) return;
+  for (const [id, valor] of Object.entries(snap.valores)) {
+    const campo = el(id);
+    if (!campo) continue;
+    if (campo.tagName === "SELECT" && ![...campo.options].some(o => o.value === valor)) continue;
+    if (campo.value !== valor) campo.value = valor;
+  }
+  if (snap.focoId) {
+    const campo = el(snap.focoId);
+    if (campo && document.activeElement !== campo) {
+      campo.focus({ preventScroll: true });
+      if (snap.selecao && typeof campo.setSelectionRange === "function") {
+        try { campo.setSelectionRange(snap.selecao[0], snap.selecao[1]); } catch { /* campo sem seleção */ }
+      }
+    }
+  }
+}
+function renderizarComPreservacao(admin) {
+  const snap = capturarInputs();
+  renderizarTudo(admin);
+  restaurarInputs(snap);
+}
+function assinaturaAtual() {
+  const texto = JSON.stringify([
+    estado.metas, estado.minhasEntregas, estado.todasEntregas, estado.registros,
+    estado.ranking, estado.todosPerfis, estado.diasSemFarm, estado.lideres,
+    estado.pendentesAntigas, estado.patentes, estado.patentePermissoes,
+    estado.perfil?.approved, estado.perfil?.patente_id, estado.perfil?.id_oxide
+  ]);
+  let hash = 5381;
+  for (let i = 0; i < texto.length; i++) hash = ((hash << 5) + hash + texto.charCodeAt(i)) >>> 0;
+  return `${texto.length}:${hash}`;
+}
+function interagindo() {
+  const ativo = document.activeElement;
+  if (estado.editandoId) return true;
+  return Boolean(ativo && ["INPUT", "SELECT", "TEXTAREA"].includes(ativo.tagName) && ativo.closest("#tela-app"));
+}
+document.addEventListener("focusout", () => {
+  if (!estado.renderPendente) return;
+  setTimeout(() => {
+    if (!interagindo()) {
+      estado.renderPendente = false;
+      atualizarAoVivo();
+    }
+  }, 60);
+});
+
+async function atualizarAoVivo(tabela = "tudo") {
   if (!sb || !estado.usuario) return;
   try {
     const perfil = await carregarPerfil();
@@ -2353,12 +2912,27 @@ async function atualizarAoVivo() {
     if (estavaPendente) { await carregarTudo(); return; }
     const admin = perfil.role === "admin";
     const semana = semanaAtual();
+    if (tabela === "deliveries") {
+      const podeTodas = admin || temAlgumaPermissao(["farm_aprovar_entregas", "relatorios_ver"]);
+      if (podeTodas) {
+        estado.todasEntregas = await carregarEntregas(semana, true);
+        estado.minhasEntregas = estado.todasEntregas.filter(e => e.user_id === estado.usuario.id);
+      } else {
+        estado.minhasEntregas = await carregarEntregas(semana, false);
+      }
+      estado.pendentesAntigas = await carregarPendentesAntigas(semana);
+      const { data: rankingMin, error: erroRankingMin } = await sb.rpc("ranking_semana", { inicio: semana.inicioISO, fim: semana.fimISO });
+      estado.rankingErro = Boolean(erroRankingMin);
+      if (!erroRankingMin) estado.ranking = rankingMin || [];
+      finalizarAtualizacaoAoVivo(admin);
+      return;
+    }
     estado.metas = await carregarMetas(semana);
     const { data: lideres } = await sb.from("lideres").select("*").order("nome", { ascending: true });
     if (lideres) estado.lideres = lideres;
-    const [{ data: patentes }, { data: registros }, { data: permissoes }, { data: matriz }] = await Promise.all([
+    const [{ data: patentes }, registros, { data: permissoes }, { data: matriz }] = await Promise.all([
       sb.from("patentes").select("*").order("ordem", { ascending: true }),
-      sb.from("registros_membros").select("*").order("numero", { ascending: true }),
+      carregarRegistros().catch(() => null),
       sb.from("permissoes").select("*"),
       sb.from("patente_permissoes").select("*")
     ]);
@@ -2383,17 +2957,31 @@ async function atualizarAoVivo() {
     const { data: ranking, error: erroRanking } = await sb.rpc("ranking_semana", {
       inicio: semana.inicioISO, fim: semana.fimISO
     });
+    estado.rankingErro = Boolean(erroRanking);
     if (!erroRanking) estado.ranking = ranking || [];
-    // Editando uma entrega: não redesenha pra não atrapalhar; só a bolinha.
-    if (!estado.editandoId) {
-      const rolagem = window.scrollY;
-      renderizarTudo(admin);
-      window.scrollTo(0, rolagem);
-    }
-    atualizarBadge(admin);
+    estado.diasSemFarm = await carregarDiasSemFarm();
+    estado.metasAnteriores = await carregarMetasAnteriores(semana);
+    estado.pendentesAntigas = await carregarPendentesAntigas(semana);
+    finalizarAtualizacaoAoVivo(admin);
   } catch (erro) {
     console.error(erro);
   }
+}
+
+function finalizarAtualizacaoAoVivo(admin) {
+  const assinatura = assinaturaAtual();
+  const mudou = assinatura !== estado.assinaturaDados;
+  estado.assinaturaDados = assinatura;
+  if (mudou) {
+    if (interagindo()) {
+      estado.renderPendente = true;
+    } else {
+      const rolagem = window.scrollY;
+      renderizarComPreservacao(admin);
+      window.scrollTo(0, rolagem);
+    }
+  }
+  atualizarBadge(admin);
 }
 
 function iniciarAoVivo() {
@@ -2402,10 +2990,10 @@ function iniciarAoVivo() {
     .channel("cla-dead-ao-vivo")
     .on("postgres_changes", { event: "*", schema: "public", table: "deliveries" }, (p) => eventoAoVivo("deliveries", p))
     .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (p) => eventoAoVivo("profiles", p))
-    .on("postgres_changes", { event: "*", schema: "public", table: "registros_membros" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
-    .on("postgres_changes", { event: "*", schema: "public", table: "patentes" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
-    .on("postgres_changes", { event: "*", schema: "public", table: "patente_permissoes" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
-    .on("postgres_changes", { event: "*", schema: "public", table: "dias_sem_farm" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(atualizarAoVivo, 700); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "registros_membros" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(() => atualizarAoVivo("registros_membros"), 700); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "patentes" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(() => atualizarAoVivo("patentes"), 700); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "patente_permissoes" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(() => atualizarAoVivo("patente_permissoes"), 700); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "dias_sem_farm" }, () => { clearTimeout(timerAoVivo); timerAoVivo = setTimeout(() => atualizarAoVivo("dias_sem_farm"), 700); })
     .subscribe();
 }
 
