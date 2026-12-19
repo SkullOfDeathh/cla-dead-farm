@@ -706,3 +706,5 @@ body.login-ativo > footer {
 .carteirinha-rodape { margin-top: 8px; font-size: .72rem; color: #d4d4d8; letter-spacing: .08em; }
 .status-em-teste { background: #713f12; color: #fde68a; }
 .ficha-titulo { font-weight: 800; letter-spacing: .05em; margin: 4px 0 8px; }
+
+.carteirinha-teste { margin-top: 6px; color: #fde68a; font-weight: 700; font-size: .85rem; }

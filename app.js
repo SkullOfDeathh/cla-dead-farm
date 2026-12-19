@@ -1056,6 +1056,19 @@ function fichaDoRegistro(r, meu) {
       Nível no Oxide: ${escapar(r.nivel_oxide || "—")} · Data de registro: ${formatarDataCurta(r.data_registro)}${r.observacao ? `<br>${escapar(r.observacao)}` : ""}
     </span>`;
 }
+function prazoTeste(r) {
+  if (r.status !== "em_teste" || !r.data_registro) return "";
+  const inicio = new Date(`${r.data_registro}T12:00:00`);
+  if (Number.isNaN(inicio.getTime())) return "";
+  const fim = new Date(inicio); fim.setDate(fim.getDate() + 7);
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  const dias = Math.round((fim - hoje) / 86400000);
+  const dataFim = fim.toLocaleDateString("pt-BR");
+  if (dias > 1) return `Teste até ${dataFim} · faltam ${dias} dias`;
+  if (dias === 1) return `Teste até ${dataFim} · falta 1 dia`;
+  if (dias === 0) return `Teste termina hoje (${dataFim})`;
+  return `Teste vencido em ${dataFim} · há ${Math.abs(dias)} dia(s)`;
+}
 function carteirinhaHTML(r) {
   return `<div class="carteirinha" aria-label="Carteirinha ${escapar(r.codigo)}">
     <div class="carteirinha-topo">
@@ -1073,10 +1086,11 @@ function carteirinhaHTML(r) {
       <div><span class="rotulo">Data de registro</span>${formatarDataCurta(r.data_registro)}</div>
     </div>
     <span class="carteirinha-status st-${escapar(r.status)}">${rotuloStatusRegistro(r.status)}</span>
+    ${prazoTeste(r) ? `<div class="carteirinha-teste">⏳ ${escapar(prazoTeste(r))}</div>` : ""}
     <div class="carteirinha-rodape">SKULL OF DEATH · FARM COM DISCIPLINA</div>
   </div>`;
 }
-function baixarCarteirinha(r) {
+function gerarCanvasCarteirinha(r) {
   const canvas = document.createElement("canvas");
   canvas.width = 1200; canvas.height = 760;
   const ctx = canvas.getContext("2d");
@@ -1110,10 +1124,27 @@ function baixarCarteirinha(r) {
   ctx.fillStyle = cor; ctx.font = "800 36px Arial"; ctx.fillText(rotuloStatusRegistro(r.status), 18, 0);
   ctx.restore();
   ctx.fillStyle = "#d4d4d8"; ctx.font = "700 22px Arial"; ctx.fillText("SKULL OF DEATH · FARM COM DISCIPLINA", 700, 716);
+  const prazo = prazoTeste(r);
+  if (prazo) { ctx.fillStyle = "#facc15"; ctx.font = "700 26px Arial"; ctx.fillText(`⏳ ${prazo}`, 56, 742); }
+  return canvas;
+}
+function nomeArquivoCarteirinha(r) {
+  return `carteirinha-${r.codigo.toLowerCase()}-${(r.nick_oxide || r.nome).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`;
+}
+function baixarCarteirinha(r) {
   const a = document.createElement("a");
-  a.href = canvas.toDataURL("image/png");
-  a.download = `carteirinha-${r.codigo.toLowerCase()}-${(r.nick_oxide || r.nome).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`;
+  a.href = gerarCanvasCarteirinha(r).toDataURL("image/png");
+  a.download = nomeArquivoCarteirinha(r);
   a.click();
+}
+async function compartilharCarteirinha(r) {
+  const canvas = gerarCanvasCarteirinha(r);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+  const arquivo = blob ? new File([blob], nomeArquivoCarteirinha(r), { type: "image/png" }) : null;
+  if (arquivo && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+    try { await navigator.share({ files: [arquivo], title: `Carteirinha ${r.codigo} — Clã Dead`, text: `💀 Carteirinha de membro ${r.codigo} · ${r.nick_oxide || r.nome} — Clã Dead` }); return; } catch { /* cancelado ou falhou: cai pro download */ }
+  }
+  baixarCarteirinha(r);
 }
 function renderizarRegistro(admin) {
   const caixa = el("lista-registros");
@@ -1137,7 +1168,7 @@ function renderizarRegistro(admin) {
     ${admin
       ? `<p class="quando">Conta geral (admin): não tem ficha pessoal no registro. Use o formulário abaixo para adicionar e editar as fichas dos membros e candidatos.</p>`
       : meuRegistro
-        ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button>`
+        ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button>`
         : `<p class="quando">Ainda não há uma ficha com o seu nick (<strong>${escapar(estado.perfil?.display_name || "")}</strong>) no registro oficial. Quando o Comando registrar sua ficha com esse nick, ela aparece aqui.</p>`}
     <h3 class="subtitulo-secao">Minha patente</h3>
     <p><span class="codigo-badge">${escapar(codigoMembro(estado.perfil) || "—")}</span> <strong>${escapar(nomePatente(estado.perfil) || "Sem patente")}</strong>${minhaPatente?.descricao ? `<br><span class="quando">${escapar(minhaPatente.descricao)}</span>` : ""}</p>
@@ -1151,7 +1182,13 @@ function renderizarRegistro(admin) {
     </div>
     <p class="quando">As fichas são ligadas ao nick do jogador, sem cargo e sem ligação direta com contas do site. Quem entra com o mesmo nick de uma ficha vê o próprio registro em “Meu registro”.</p>`;
   const filtro = el("registro-filtro")?.value || "todos";
-  const filtrados = registros.filter(r => filtro === "todos" ? true : filtro === "identificar" ? r.nome === "A identificar" : r.status === filtro);
+  const busca = normalizarNick(el("registro-busca")?.value || "");
+  const filtrados = registros.filter(r => {
+    if (filtro !== "todos" && (filtro === "identificar" ? r.nome !== "A identificar" : r.status !== filtro)) return false;
+    if (!busca) return true;
+    const texto = normalizarNick(`${r.codigo} ${r.numero} ${r.nome} ${r.nick_oxide || ""} ${r.id_oxide || ""}`);
+    return texto.includes(busca);
+  });
   caixa.innerHTML = filtrados.length ? `<ul class="lista registro-lista">${filtrados.map(r => `
     <li>
       <div class="ficha-registro">
@@ -1159,7 +1196,7 @@ function renderizarRegistro(admin) {
         ${meuRegistro && r.id === meuRegistro.id ? `<span class="status status-completo">Seu registro</span>` : ""}
       </div>
       <div class="acoes">
-        ${(podeGerenciar || (meuRegistro && r.id === meuRegistro.id)) ? `<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${r.id}">🪪 Baixar carteirinha</button>` : ""}
+        ${(podeGerenciar || (meuRegistro && r.id === meuRegistro.id)) ? `<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${r.id}">🪪 Baixar carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${r.id}">📤 Compartilhar</button>` : ""}
         ${podeGerenciar ? `<select class="seletor-cargo" data-status-registro="${r.id}" aria-label="Status de ${escapar(r.nick_oxide || r.nome)}">
           ${["em_teste","aguardando","aprovado","reprovado","ativo","saiu"].map(s => `<option value="${s}"${r.status === s ? " selected" : ""}>${rotuloStatusRegistro(s)}</option>`).join("")}
         </select>
@@ -1209,6 +1246,7 @@ function preencherFormularioRegistro(registro) {
   el("registro-admin")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 el("registro-filtro")?.addEventListener("change", () => renderizarRegistro(estado.perfil?.role === "admin"));
+el("registro-busca")?.addEventListener("input", () => renderizarRegistro(estado.perfil?.role === "admin"));
 el("btn-cancelar-registro")?.addEventListener("click", limparFormularioRegistro);
 el("btn-criar-anteriores")?.addEventListener("click", async () => {
   if (!sb) return;
@@ -1246,6 +1284,11 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
     numero = status === "saiu"
       ? proximoNumeroLivreAnterior()
       : Math.max(36, ...estado.registros.map(r => r.numero)) + 1;
+  }
+  const nickInformado = normalizarNick(el("registro-nick").value);
+  if (nickInformado) {
+    const duplicado = estado.registros.find(r => String(r.id) !== id && r.nome !== "A identificar" && normalizarNick(r.nick_oxide) === nickInformado);
+    if (duplicado) { el("erro-registro").textContent = `Já existe a ficha ${duplicado.codigo} com o nick ${duplicado.nick_oxide}. Edite aquela ficha em vez de criar outra.`; return; }
   }
   const dados = {
     numero,
@@ -1807,12 +1850,17 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha]");
   if (!alvo) return;
 
   if (alvo.dataset.carteirinha) {
     const registro = estado.registros.find(r => String(r.id) === alvo.dataset.carteirinha);
     if (registro) baixarCarteirinha(registro);
+    return;
+  }
+  if (alvo.dataset.compartilharCarteirinha) {
+    const registro = estado.registros.find(r => String(r.id) === alvo.dataset.compartilharCarteirinha);
+    if (registro) await compartilharCarteirinha(registro);
     return;
   }
   if (alvo.dataset.tornarMembro) {
