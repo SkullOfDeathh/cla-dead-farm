@@ -17,6 +17,9 @@
 -- ============================================================
 
 -- ---------- 0) colunas novas do cadastro/ID ----------
+-- Normaliza ID vazio pra null (string vazia não é ID; sem isso o índice único quebra)
+update public.registros_membros set id_oxide = null where btrim(coalesce(id_oxide, '')) = '';
+update public.profiles set id_oxide = null where btrim(coalesce(id_oxide, '')) = '';
 alter table public.profiles add column if not exists id_conflito boolean not null default false;
 alter table public.profiles add column if not exists id_alterado_em timestamptz;
 
