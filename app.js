@@ -691,7 +691,7 @@ async function carregarTudo() {
       btnInicio.type = "button";
       btnInicio.className = "menu-item ativa";
       const rotuloInicio = document.createElement("span");
-      rotuloInicio.textContent = "🏠 Início";
+      rotuloInicio.innerHTML = `${iconeMenu(estado.abasAtuais[0])}<span>Início</span>`;
       btnInicio.appendChild(rotuloInicio);
       btnInicio.addEventListener("click", () => { mostrarPainel("painel-inicio"); fecharMenu(); window.scrollTo(0, 0); });
       navSeg.appendChild(btnInicio);
@@ -849,7 +849,7 @@ function montarAbas(admin) {
     btn.type = "button";
     btn.className = "menu-item" + (aba.id === abaInicial ? " ativa" : "");
     const rotuloItem = document.createElement("span");
-    rotuloItem.textContent = `${aba.icone} ${aba.rotulo}`;
+    rotuloItem.innerHTML = `${iconeMenu(aba)}<span>${escapar(aba.rotulo)}</span>`;
     btn.appendChild(rotuloItem);
     const badgeItem = document.createElement("span");
     badgeItem.className = "menu-item-badge oculto";
@@ -870,11 +870,32 @@ function montarAbas(admin) {
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   el(abaInicial).classList.remove("oculto");
   const abaAtual = abas.find(a => a.id === abaInicial);
-  el("secao-atual").textContent = abaAtual ? `${abaAtual.icone} ${abaAtual.rotulo}` : "";
+  el("secao-atual").textContent = abaAtual ? abaAtual.rotulo : "";
   atualizarBadge(admin);
 }
 
 // ---------- v46: barra inferior + bento da semana ----------
+
+const svgMenu = (path) => `<svg class="menu-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const ICONES_MENU = {
+  "painel-inicio": svgMenu('<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M9.5 19.5v-5h5v5"/>'),
+  "painel-registrar": svgMenu('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>'),
+  "painel-historico": svgMenu('<path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3H4z"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 13h4"/>'),
+  "painel-ranking": svgMenu('<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4"/><path d="M12 14v3M8.5 20h7M12 17l-1.8 3h3.6z"/>'),
+  "painel-semanas": svgMenu('<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+  "painel-registro": svgMenu('<circle cx="12" cy="14" r="5"/><path d="M12 11.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 13.6l2-.3z" fill="currentColor" stroke="none"/><path d="M8.5 3.5 12 9l3.5-5.5"/>'),
+  "painel-resumo": svgMenu('<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'),
+  "painel-lideranca": svgMenu('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'),
+  "painel-aprovar-entregas": svgMenu('<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>'),
+  "painel-aprovacoes": svgMenu('<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.8-3.2 3-5 6-5s5.2 1.8 6 5"/><path d="M16 5.5a3.5 3.5 0 0 1 0 6.5M18.5 15.4c1.4.8 2.3 2.3 2.7 4.6"/>'),
+  "painel-metas": svgMenu('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>'),
+  "painel-lideres": svgMenu('<path d="M4 17l-1.2-8L8 13l4-6 4 6 5.2-4L20 17z"/><path d="M4.5 20.5h15"/>'),
+  "painel-permissoes": svgMenu('<path d="M5 4l7 4 7-4M5 9l7 4 7-4M5 14l7 4 7-4"/>'),
+  "painel-historico-geral": svgMenu('<path d="M12 3l9 4.5v9L12 21l-9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>')
+};
+function iconeMenu(aba) {
+  return ICONES_MENU[aba.id] || svgMenu('<circle cx="12" cy="12" r="3"/>');
+}
 
 function montarBarraInferior(admin) {
   const barra = el("barra-inferior");
@@ -971,7 +992,7 @@ function mostrarPainel(id) {
   sincronizarBarraInferior(id);
   const aba = estado.abasAtuais.find(a => a.id === id);
   el("secao-atual").textContent = aba
-    ? `${aba.icone} ${aba.rotulo}`
+    ? aba.rotulo
     : id === "painel-registrar" ? "✏️ Editar entrega" : "";
 }
 
