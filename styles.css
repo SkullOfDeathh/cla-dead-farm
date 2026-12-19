@@ -583,7 +583,7 @@ footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0
   .campo-recurso input { font-size: 1.1rem; padding: var(--esp-3) 6px; }
   .marca h1 { font-size: 1.15rem; }
   .logo-cla { width: 58px; height: 58px; }
-  .topo { padding: var(--esp-3) var(--esp-3) var(--esp-2); gap: 10px; }
+  .topo { padding: calc(var(--esp-3) + env(safe-area-inset-top, 0px)) var(--esp-3) var(--esp-2); gap: 10px; }
   .btn-sair { padding: var(--esp-2) 13px; }
   .subtitulo { font-size: 0.68rem; }
 }
