@@ -10,7 +10,7 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="styles.css?v=18">
 </head>
 <body class="login-ativo">
 
@@ -95,13 +95,16 @@
         <input id="cad-nome" type="text" autocomplete="nickname" placeholder="Ex.: 4Alvs" maxlength="40" required>
         <label for="cad-email">E-mail</label>
         <input id="cad-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
+        <label for="cad-codigo">Código de membro (só membros do clã têm)</label>
+        <input id="cad-codigo" type="text" autocomplete="off" placeholder="Ex.: DEAD-ENTRADA-2026" maxlength="40">
+        <p class="dica">Com o código válido, você entra como <strong>membro</strong> (o Comando aprova e você recebe seu número D-001). Sem código, você entra como <strong>seguidor</strong>: acompanha o clã, mas não registra farm.</p>
         <label for="cad-senha">Senha (mínimo 6 caracteres)</label>
         <div class="campo-senha">
           <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="6" required>
           <button class="btn-olho" type="button" data-alvo="cad-senha" aria-label="Mostrar senha">👁️</button>
         </div>
         <button class="btn btn-primario btn-grande" type="submit">Criar conta</button>
-        <p class="dica">Depois de criar, o Comando precisa aprovar seu acesso.</p>
+        <p class="dica">Depois de criar, confirme seu e-mail. Membros aguardam a aprovação do Comando; seguidores entram direto após confirmar o e-mail.</p>
         <p class="msg-erro" id="erro-cadastro" role="alert"></p>
         <p class="msg-ok" id="ok-cadastro" role="status"></p>
       </form>
@@ -113,7 +116,7 @@
     <div class="cartao centro">
       <p class="icone-grande">⏳</p>
       <h2>Aguardando aprovação</h2>
-      <p>Sua conta foi criada, <strong id="pendente-nome"></strong>. Assim que o Comando aprovar seu acesso, você já pode registrar suas entregas aqui.</p>
+      <p id="pendente-texto">Sua conta foi criada, <strong id="pendente-nome"></strong>. Assim que o Comando aprovar seu acesso, você já pode registrar suas entregas aqui.</p>
       <button id="btn-atualizar-pendente" class="btn btn-primario btn-grande" type="button">Verificar de novo</button>
     </div>
   </section>
@@ -197,6 +200,73 @@
       </div>
     </div>
 
+    <!-- Registro oficial: patentes, códigos D-001 e histórico ordenado -->
+    <div id="painel-registro" class="painel oculto">
+      <div class="cartao">
+        <h2>Registro oficial da DEAD 🎖️</h2>
+        <p class="dica">Cada membro tem um número oficial no formato <strong>D-001</strong>. O Comando é o <strong>D-033</strong>; os registros anteriores ficam guardados na ordem, mesmo de quem não está mais no clã.</p>
+        <div id="minhas-permissoes"></div>
+        <div id="registro-resumo"></div>
+        <label for="registro-filtro">Mostrar</label>
+        <select id="registro-filtro">
+          <option value="todos">Todos os registros</option>
+          <option value="em_teste">🟨 Em teste</option>
+          <option value="aguardando">⏳ Aguardando aprovação</option>
+          <option value="aprovado">🟩 Aprovados e registrados</option>
+          <option value="reprovado">🟥 Reprovados</option>
+          <option value="ativo">Membros ativos</option>
+          <option value="saiu">Saíram do clã</option>
+          <option value="identificar">A identificar</option>
+        </select>
+        <div id="lista-registros"></div>
+      </div>
+
+      <div class="cartao oculto" id="registro-admin">
+        <h2 id="registro-form-titulo">Adicionar registro</h2>
+        <p class="dica">Adicione registros novos ou edite os existentes. Sem número, o site usa o próximo lugar livre antes do D-033. Se o número for de um lugar “A identificar”, o registro novo ocupa esse lugar. Se o número já tiver um registro real, o site empurra os registros seguintes para manter a ordem, sem mexer no D-033.</p>
+        <form id="form-registro" novalidate>
+          <input id="registro-id" type="hidden">
+          <p class="ficha-titulo">📋 DADOS DO CANDIDATO</p>
+          <div class="registro-form-grid">
+            <div>
+              <label for="registro-numero">Registro (ex.: 35 vira D-035)</label>
+              <input id="registro-numero" type="number" inputmode="numeric" min="1" step="1" placeholder="Automático">
+            </div>
+            <div>
+              <label for="registro-status">Status</label>
+              <select id="registro-status">
+                <option value="em_teste">🟨 EM TESTE</option>
+                <option value="aguardando">⏳ AGUARDANDO APROVAÇÃO</option>
+                <option value="aprovado">🟩 APROVADO E REGISTRADO</option>
+                <option value="reprovado">🟥 REPROVADO</option>
+                <option value="ativo">✅ MEMBRO ATIVO</option>
+                <option value="saiu">🚪 SAIU DO CLÃ</option>
+              </select>
+            </div>
+          </div>
+          <label for="registro-nome">Nome</label>
+          <input id="registro-nome" type="text" placeholder="Nome do candidato/membro" maxlength="80" required>
+          <label for="registro-idade">Idade</label>
+          <input id="registro-idade" type="number" inputmode="numeric" min="5" max="120" step="1" placeholder="Ex.: 21">
+          <label for="registro-nick">Nick no Oxide</label>
+          <input id="registro-nick" type="text" placeholder="Ex.: SK.SNIPER" maxlength="60">
+          <label for="registro-id-oxide">ID no Oxide</label>
+          <input id="registro-id-oxide" type="text" placeholder="ID do jogador no Oxide" maxlength="40">
+          <label for="registro-nivel">Nível no Oxide</label>
+          <input id="registro-nivel" type="text" placeholder="Ex.: 85" maxlength="20">
+          <label for="registro-data">Data de registro</label>
+          <input id="registro-data" type="date">
+          <label for="registro-observacao">Observação</label>
+          <input id="registro-observacao" type="text" placeholder="Ex.: saiu em 2025, fundador, a confirmar…" maxlength="160">
+          <button class="btn btn-primario btn-grande" type="submit" id="btn-salvar-registro">Adicionar registro</button>
+          <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-registro">Cancelar edição</button>
+          <button class="btn btn-secundario btn-grande" type="button" id="btn-criar-anteriores">Criar lugares D-001 a D-032</button>
+          <p class="msg-erro" id="erro-registro" role="alert"></p>
+          <p class="msg-ok" id="ok-registro" role="status"></p>
+        </form>
+      </div>
+    </div>
+
     <!-- Admin: resumo -->
     <div id="painel-resumo" class="painel oculto">
       <div class="cartao">
@@ -221,6 +291,27 @@
       <div class="cartao">
         <h2>Membros aprovados</h2>
         <div id="lista-aprovados"></div>
+      </div>
+      <div class="cartao">
+        <h2>Seguidores</h2>
+        <p class="dica">Contas sem código de membro. Seguidor acompanha o clã, mas não registra farm nem recebe número D-001. Para virar membro, aprove abaixo escolhendo a patente.</p>
+        <div id="lista-seguidores"></div>
+      </div>
+      <div class="cartao">
+        <h2>Códigos de entrada 🔑</h2>
+        <p class="dica">Só membros do clã devem ter um código ativo. Quem cria conta com código válido entra como membro (aguardando sua aprovação); sem código, entra como seguidor.</p>
+        <form id="form-codigo-entrada" novalidate>
+          <label for="novo-codigo">Código (vazio = gerar automático)</label>
+          <input id="novo-codigo" type="text" placeholder="Ex.: DEAD-ENTRADA-2026" maxlength="40">
+          <label for="novo-codigo-descricao">Descrição</label>
+          <input id="novo-codigo-descricao" type="text" placeholder="Ex.: código dos membros atuais" maxlength="120">
+          <label for="novo-codigo-usos">Limite de usos (vazio = sem limite)</label>
+          <input id="novo-codigo-usos" type="number" inputmode="numeric" min="1" step="1" placeholder="Sem limite">
+          <button class="btn btn-primario btn-grande" type="submit">Criar código</button>
+          <p class="msg-erro" id="erro-codigo-entrada" role="alert"></p>
+          <p class="msg-ok" id="ok-codigo-entrada" role="status"></p>
+        </form>
+        <div id="lista-codigos-entrada"></div>
       </div>
     </div>
 
@@ -263,19 +354,12 @@
     <div id="painel-lideres" class="painel oculto">
       <div class="cartao">
         <h2>Comando que recebe entregas</h2>
-        <p class="dica">Cadastre o nick e o cargo de cada oficial. Ao registrar uma entrega, o membro escolhe pra qual Comando entregou.</p>
+        <p class="dica">Cadastre o nick e a patente de cada oficial. Ao registrar uma entrega, o membro escolhe pra qual Comando entregou.</p>
         <form id="form-lider" novalidate>
           <label for="novo-lider">Nick do oficial</label>
           <input id="novo-lider" type="text" placeholder="Ex.: DEAD OFICIAL" maxlength="40" required>
-          <label for="novo-lider-cargo">Cargo</label>
-          <select id="novo-lider-cargo">
-            <option value="COMANDO">COMANDO</option>
-            <option value="SARGENTO">SARGENTO</option>
-            <option value="1° TENENTE">1° TENENTE</option>
-            <option value="2° TENENTE">2° TENENTE</option>
-            <option value="SUBTENENTE">SUBTENENTE</option>
-            <option value="SOLDADO">SOLDADO</option>
-          </select>
+          <label for="novo-lider-cargo">Patente</label>
+          <select id="novo-lider-cargo"></select>
           <button class="btn btn-primario btn-grande" type="submit">Adicionar ao Comando</button>
           <p class="msg-erro" id="erro-lider" role="alert"></p>
           <p class="msg-ok" id="ok-lider" role="status"></p>
@@ -284,6 +368,31 @@
       <div class="cartao">
         <h2>Comando cadastrado</h2>
         <div id="lista-lideres"></div>
+      </div>
+    </div>
+
+    <!-- Comando: patentes e permissões -->
+    <div id="painel-permissoes" class="painel oculto">
+      <div class="cartao">
+        <h2>Permissões por patente 🎖️</h2>
+        <p class="dica">A patente manda no acesso: escolha uma patente e ligue ou desligue cada permissão. Vale na hora pra todos os membros daquela patente — no menu do site e no banco de dados. Todas as patentes podem ser editadas aqui; quem altera é quem tiver a permissão de gerenciar permissões/patentes na própria patente.</p>
+        <label for="permissoes-patente">Patente</label>
+        <select id="permissoes-patente"></select>
+        <div id="lista-permissoes"></div>
+      </div>
+      <div class="cartao">
+        <h2>Patentes da DEAD</h2>
+        <div id="lista-patentes"></div>
+        <form id="form-nova-patente" novalidate>
+          <h3 class="subtitulo-secao">Nova patente</h3>
+          <label for="nova-patente-nome">Nome</label>
+          <input id="nova-patente-nome" type="text" placeholder="Ex.: CAPITÃO" maxlength="40" required>
+          <label for="nova-patente-descricao">Funções e responsabilidades</label>
+          <input id="nova-patente-descricao" type="text" placeholder="Descreva o papel da patente" maxlength="200">
+          <button class="btn btn-primario btn-grande" type="submit">Criar patente</button>
+          <p class="msg-erro" id="erro-patente" role="alert"></p>
+          <p class="msg-ok" id="ok-patente" role="status"></p>
+        </form>
       </div>
     </div>
 
@@ -307,6 +416,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
