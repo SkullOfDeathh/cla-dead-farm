@@ -11,7 +11,13 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=39">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DEAD FARM">
+<link rel="stylesheet" href="styles.css?v=40">
 </head>
 <body class="login-ativo">
 
@@ -527,12 +533,22 @@
 
   <div id="aviso-ao-vivo" class="aviso-ao-vivo oculto" role="status" aria-live="polite"></div>
 
+  <div id="banner-instalar" class="banner-instalar oculto" role="region" aria-label="Instalar o app">
+    <img src="icon-192.png" alt="" width="44" height="44">
+    <div class="banner-instalar-texto">
+      <strong>DEAD FARM no celular</strong>
+      <span id="banner-instalar-dica">Instala o app pra abrir direto da tela inicial.</span>
+    </div>
+    <button type="button" class="btn btn-mini btn-primario" id="btn-instalar">Instalar</button>
+    <button type="button" class="btn btn-mini btn-secundario" id="btn-instalar-fechar" aria-label="Fechar">✕</button>
+  </div>
+
 <footer>
   <p>DEAD FARM (DF) — Clã Dead · Skull of Death 💀<br><span class="oxide">OXIDE MOBILE</span> · farm com disciplina</p>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=39"></script>
+<script src="app.js?v=40"></script>
 </body>
 </html>

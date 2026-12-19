@@ -1257,3 +1257,25 @@ body.login-ativo > footer {
   .barra-pendente { animation: none; }
   .carregando::after { animation: none; border-top-color: var(--borda); }
 }
+
+/* ---------- banner de instalação (PWA) ---------- */
+.banner-instalar {
+  position: fixed;
+  left: 12px; right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--esp-3);
+  background: var(--superficie-2, #17171b);
+  border: 1px solid var(--borda);
+  border-top: 2px solid var(--vermelho);
+  border-radius: var(--raio);
+  padding: var(--esp-3);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.banner-instalar img { border-radius: 10px; flex: none; }
+.banner-instalar-texto { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.banner-instalar-texto strong { color: var(--texto); }
+.banner-instalar-texto span { color: var(--texto-fraco); font-size: 0.85rem; }
+.banner-instalar .btn { flex: none; }

@@ -3535,3 +3535,41 @@ function pararAoVivo() {
   const { data } = await sb.auth.getSession();
   if (!data.session) mostrarTela("tela-auth");
 })();
+
+// ---------- PWA: service worker + instalação ----------
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => { /* sem SW o site segue normal */ });
+  });
+}
+(function instalarApp() {
+  const banner = el("banner-instalar");
+  if (!banner) return;
+  const jaInstalado = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (jaInstalado) return;
+  try { if (localStorage.getItem("df-instalar-fechado")) return; } catch { /* segue */ }
+  let promptInstalar = null;
+  const ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();
+    promptInstalar = ev;
+    banner.classList.remove("oculto");
+  });
+  if (ehIOS) {
+    el("banner-instalar-dica").textContent = "Toca em Compartilhar ⬆️ e depois em “Adicionar à Tela de Início”.";
+    el("btn-instalar").classList.add("oculto");
+    banner.classList.remove("oculto");
+  }
+  el("btn-instalar")?.addEventListener("click", async () => {
+    if (!promptInstalar) return;
+    promptInstalar.prompt();
+    const escolha = await promptInstalar.userChoice.catch(() => null);
+    if (escolha?.outcome === "accepted") banner.classList.add("oculto");
+    promptInstalar = null;
+  });
+  el("btn-instalar-fechar")?.addEventListener("click", () => {
+    banner.classList.add("oculto");
+    try { localStorage.setItem("df-instalar-fechado", "1"); } catch { /* segue */ }
+  });
+  window.addEventListener("appinstalled", () => banner.classList.add("oculto"));
+})();
