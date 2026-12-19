@@ -1948,8 +1948,7 @@ function renderizarRegistro(admin) {
       <div class="resumo-numero"><span class="valor">${emTeste}</span><span class="legenda">🟨 em teste</span></div>
       <div class="resumo-numero"><span class="valor">${ativos}</span><span class="legenda">✅ ativos/aprovados</span></div>
       <div class="resumo-numero"><span class="valor">${identificar}</span><span class="legenda">🔎 a identificar</span></div>
-    </div>
-    <p class="quando">Ficha é ligada ao ID no Oxide — a única coisa que nunca muda. Quem salva o mesmo ID vê a própria ficha em “Meu registro”.</p>`;
+    </div>`;
   const filtro = el("registro-filtro")?.value || "todos";
   const busca = normalizarNick(el("registro-busca")?.value || "");
   const filtrados = registros.filter(r => {
