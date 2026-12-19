@@ -2254,12 +2254,15 @@ function renderizarRanking() {
   }
   const itemHtml = (l, posicao) => `
     <li class="${l.user_id === estado.usuario.id ? "ranking-voce" : ""}">
-      <div>
-        <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.codigo ? ` <span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : ""}${(l.patente || l.cargo) ? seloCargo(l.patente || l.cargo) : ""}${l.user_id === estado.usuario.id ? ` <span class="status status-completo">Você</span>` : ""}${pendentePorUsuario.get(l.user_id) ? ` <span class="status status-andamento">⏳ ${pendentePorUsuario.get(l.user_id)} aguardando</span>` : ""}<br>
+      <div class="ranking-main">
+        <div class="ranking-nome">
+          <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.codigo ? `<span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : ""}${(l.patente || l.cargo) ? seloCargo(l.patente || l.cargo) : ""}${l.user_id === estado.usuario.id ? `<span class="status status-completo">Você</span>` : ""}${pendentePorUsuario.get(l.user_id) ? `<span class="status status-andamento">⏳ ${pendentePorUsuario.get(l.user_id)} aguardando</span>` : ""}
+        </div>
         <span class="valores">⛽ ${l.total.gasolina} · 🧪 ${l.total.sulfur} · 🪵 ${l.total.madeira}</span>
+        ${estado.metas ? `<div class="ranking-barra" role="img" aria-label="${l.prog.pct}% da meta"><span class="ranking-barra-fill status-${l.prog.status}" style="width:${Math.min(100, l.prog.pct)}%"></span></div>` : ""}
       </div>
       <div class="ranking-pct">
-        ${estado.metas ? `<span class="pct">${l.prog.pct}%</span><br><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.soma}</span>`}
+        ${estado.metas ? `<span class="pct">${l.prog.pct}%</span><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.soma}</span>`}
       </div>
     </li>`;
 

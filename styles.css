@@ -252,6 +252,9 @@ h2, h3 { letter-spacing: 0.04em; text-transform: uppercase; }
 .usuario-box { text-align: left; }
 @media (max-width: 560px) {
   .cabecalho-semana { flex-direction: column; }
+  .logo-cla { width: 64px; height: 64px; }
+  .subtitulo { font-size: 0.7rem; letter-spacing: 0.08em; }
+  .resumo-numeros { grid-template-columns: repeat(2, 1fr); }
 }
 .usuario-box .usuario { color: var(--vermelho-claro); }
 
@@ -736,7 +739,26 @@ footer .oxide { color: var(--vermelho-vivo); font-weight: 800; letter-spacing: 0
   border: 2px solid var(--fundo-2);
 }
 
-.ranking-lista .ranking-pct { text-align: right; flex: none; }
+.ranking-lista li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--esp-3);
+}
+.ranking-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ranking-nome { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ranking-barra {
+  height: 8px;
+  border-radius: var(--raio-pill);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.ranking-barra-fill { display: block; height: 100%; border-radius: var(--raio-pill); background: var(--vermelho-vivo); }
+.ranking-barra-fill.status-completo { background: #22c55e; }
+.ranking-barra-fill.status-andamento { background: var(--amarelo-claro, #f5b301); }
+.ranking-barra-fill.status-nao-iniciou { background: rgba(255, 255, 255, 0.18); }
+.ranking-lista .ranking-pct { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; text-align: right; }
 .ranking-lista .ranking-pct .pct { font-size: 1.25rem; font-weight: 900; color: #fff; }
 .ranking-lista li:first-child .ranking-pct .pct { color: var(--amarelo-claro); text-shadow: 0 0 14px rgba(245, 179, 1, 0.4); }
 .ranking-lista li.ranking-voce {
