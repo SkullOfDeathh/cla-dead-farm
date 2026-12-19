@@ -109,9 +109,9 @@ const estado = {
 
 // ---------- utilidades de data/semana ----------
 
-function segundaDaSemana(data) {
+function domingoDaSemana(data) {
   const d = new Date(data.getFullYear(), data.getMonth(), data.getDate());
-  const desloc = (d.getDay() + 6) % 7; // 0 = segunda
+  const desloc = d.getDay(); // 0 = domingo (semana do clã: domingo a sábado)
   d.setDate(d.getDate() - desloc);
   return d;
 }
@@ -124,16 +124,16 @@ function dataISO(d) {
 }
 
 function semanaAtual() {
-  const seg = segundaDaSemana(new Date());
-  const prox = new Date(seg);
+  const dom = domingoDaSemana(new Date());
+  const prox = new Date(dom);
   prox.setDate(prox.getDate() + 7);
-  const dom = new Date(seg);
-  dom.setDate(dom.getDate() + 6);
+  const sab = new Date(dom);
+  sab.setDate(sab.getDate() + 6);
   return {
-    inicioData: dataISO(seg),
-    inicioISO: seg.toISOString(),
+    inicioData: dataISO(dom),
+    inicioISO: dom.toISOString(),
     fimISO: prox.toISOString(),
-    texto: `${seg.toLocaleDateString("pt-BR")} a ${dom.toLocaleDateString("pt-BR")}`
+    texto: `${dom.toLocaleDateString("pt-BR")} a ${sab.toLocaleDateString("pt-BR")}`
   };
 }
 
@@ -770,6 +770,7 @@ function opcoesPatentesPorNome(selecionada = "COMANDO") {
 }
 
 function renderizarTudo(admin) {
+  el("aviso-convite").classList.toggle("oculto", estado.perfil?.convite_status !== "invalido");
   const selNovoLider = el("novo-lider-cargo");
   if (selNovoLider) selNovoLider.innerHTML = opcoesPatentesPorNome(selNovoLider.value || "COMANDO");
   renderizarRegistro(admin || temAlgumaPermissao(["membros_gerenciar", "membros_patentes"]));
@@ -800,7 +801,7 @@ function renderizarTudo(admin) {
         <li>
           <div>
             <span class="valores">⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
-            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
+            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
@@ -1008,7 +1009,7 @@ function renderizarTudo(admin) {
           <div>
             <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
             <span class="valores"> — ⛽ ${e.gasolina} · 🧪 ${e.sulfur} · 🪵 ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
-            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
+            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
           </div>
           ${temPermissao("farm_aprovar_entregas") ? `<div class="acoes">
             <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
@@ -1048,10 +1049,13 @@ function formatarDataCurta(data) {
 function normalizarNick(texto) {
   return (texto || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
+function nomeExibicaoRegistro(r) {
+  return r.nome || r.nick_oxide || "A identificar";
+}
 function fichaDoRegistro(r, meu) {
   return `
     <span class="quando">
-      Registro: ${String(r.numero).padStart(3, "0")} · Nome: ${escapar(r.nome)}<br>
+      Registro: ${String(r.numero).padStart(3, "0")} · Nome: ${escapar(nomeExibicaoRegistro(r))}<br>
       Idade: ${r.idade ?? "—"} · Nick no Oxide: ${escapar(r.nick_oxide || "—")} · ID no Oxide: ${escapar(r.id_oxide || "—")}<br>
       Nível no Oxide: ${escapar(r.nivel_oxide || "—")} · Data de registro: ${formatarDataCurta(r.data_registro)}${r.observacao ? `<br>${escapar(r.observacao)}` : ""}
     </span>`;
@@ -1075,10 +1079,10 @@ function carteirinhaHTML(r) {
       <div><div class="carteirinha-cla">💀 CLÃ DEAD · OXIDE MOBILE</div><div class="carteirinha-titulo">Carteirinha de membro</div></div>
       <div class="carteirinha-codigo">${escapar(r.codigo)}</div>
     </div>
-    <div class="carteirinha-nick">${escapar(r.nick_oxide || r.nome)}</div>
+    <div class="carteirinha-nick">${escapar(nomeExibicaoRegistro(r))}</div>
     <div class="carteirinha-campos">
       <div><span class="rotulo">Registro</span>${String(r.numero).padStart(3, "0")}</div>
-      <div><span class="rotulo">Nome</span>${escapar(r.nome)}</div>
+      <div><span class="rotulo">Nome</span>${escapar(nomeExibicaoRegistro(r))}</div>
       <div><span class="rotulo">Idade</span>${r.idade ?? "—"}</div>
       <div><span class="rotulo">Nick no Oxide</span>${escapar(r.nick_oxide || "—")}</div>
       <div><span class="rotulo">ID no Oxide</span>${escapar(r.id_oxide || "—")}</div>
@@ -1104,9 +1108,9 @@ function gerarCanvasCarteirinha(r) {
   ctx.fillStyle = "#ffffff"; ctx.font = "800 52px Arial"; ctx.fillText("Carteirinha de membro", 56, 148);
   ctx.fillStyle = "#b91c1c"; ctx.beginPath(); ctx.roundRect(900, 48, 244, 92, 18); ctx.fill();
   ctx.fillStyle = "#ffffff"; ctx.font = "900 58px Arial"; ctx.textAlign = "center"; ctx.fillText(r.codigo, 1022, 112); ctx.textAlign = "left";
-  ctx.font = "800 64px Arial"; ctx.fillText(r.nick_oxide || r.nome, 56, 248);
+  ctx.font = "800 64px Arial"; ctx.fillText(nomeExibicaoRegistro(r), 56, 248);
   const campos = [
-    ["Registro", String(r.numero).padStart(3, "0")], ["Nome", r.nome],
+    ["Registro", String(r.numero).padStart(3, "0")], ["Nome", nomeExibicaoRegistro(r)],
     ["Idade", r.idade ?? "—"], ["Nick no Oxide", r.nick_oxide || "—"],
     ["ID no Oxide", r.id_oxide || "—"], ["Nível no Oxide", r.nivel_oxide || "—"],
     ["Data de registro", formatarDataCurta(r.data_registro)]
@@ -1129,7 +1133,7 @@ function gerarCanvasCarteirinha(r) {
   return canvas;
 }
 function nomeArquivoCarteirinha(r) {
-  return `carteirinha-${r.codigo.toLowerCase()}-${(r.nick_oxide || r.nome).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`;
+  return `carteirinha-${r.codigo.toLowerCase()}-${nomeExibicaoRegistro(r).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`;
 }
 function baixarCarteirinha(r) {
   const a = document.createElement("a");
@@ -1172,7 +1176,9 @@ function renderizarRegistro(admin) {
         : `<p class="quando">Ainda não há uma ficha com o seu nick (<strong>${escapar(estado.perfil?.display_name || "")}</strong>) no registro oficial. Quando o Comando registrar sua ficha com esse nick, ela aparece aqui.</p>`}
     <h3 class="subtitulo-secao">Minha patente</h3>
     <p><span class="codigo-badge">${escapar(codigoMembro(estado.perfil) || "—")}</span> <strong>${escapar(nomePatente(estado.perfil) || "Sem patente")}</strong>${minhaPatente?.descricao ? `<br><span class="quando">${escapar(minhaPatente.descricao)}</span>` : ""}</p>
-    <p class="quando">${minhas.length ? `Permissões da sua patente: ${minhas.map(escapar).join(" · ")}` : "Sua patente não tem permissões administrativas — você registra entregas e acompanha o farm normalmente."}</p>`;
+    <p class="quando">${ehSeguidor()
+      ? "Você acompanha o clã como seguidor: ranking, semanas anteriores e registro oficial. Pra registrar farm, peça o código de membro ao Comando."
+      : minhas.length ? `Permissões da sua patente: ${minhas.map(escapar).join(" · ")}` : "Sua patente não tem permissões administrativas — você registra entregas e acompanha o farm normalmente."}</p>`;
   el("registro-resumo").innerHTML = `
     <div class="resumo-numeros">
       <div class="resumo-numero"><span class="valor">${registros.length}</span><span class="legenda">📋 fichas no registro</span></div>
@@ -1477,17 +1483,17 @@ function renderizarRanking() {
 // ---------- semanas anteriores ----------
 
 function semanaComDeslocamento(desloc) {
-  const seg = segundaDaSemana(new Date());
-  seg.setDate(seg.getDate() - desloc * 7);
-  const prox = new Date(seg);
+  const dom = domingoDaSemana(new Date());
+  dom.setDate(dom.getDate() - desloc * 7);
+  const prox = new Date(dom);
   prox.setDate(prox.getDate() + 7);
-  const dom = new Date(seg);
-  dom.setDate(dom.getDate() + 6);
+  const sab = new Date(dom);
+  sab.setDate(sab.getDate() + 6);
   return {
-    inicioData: dataISO(seg),
-    inicioISO: seg.toISOString(),
+    inicioData: dataISO(dom),
+    inicioISO: dom.toISOString(),
     fimISO: prox.toISOString(),
-    texto: `${seg.toLocaleDateString("pt-BR")} a ${dom.toLocaleDateString("pt-BR")}`
+    texto: `${dom.toLocaleDateString("pt-BR")} a ${sab.toLocaleDateString("pt-BR")}`
   };
 }
 
@@ -1603,6 +1609,7 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const madeira = numeroInteiro(el("ent-madeira").value);
   const lider = el("ent-lider").value;
   const cargo = el("ent-lider").selectedOptions[0]?.dataset.cargo || null;
+  const observacao = el("ent-observacao").value.trim() || null;
   if (gasolina + sulfur + madeira === 0) {
     el("erro-entrega").textContent = "Informe pelo menos um recurso maior que zero.";
     return;
@@ -1618,11 +1625,11 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   let error;
   if (estado.editandoId) {
     ({ error } = await sb.from("deliveries")
-      .update({ gasolina, sulfur, madeira, lider, cargo })
+      .update({ gasolina, sulfur, madeira, lider, cargo, observacao })
       .eq("id", estado.editandoId));
   } else {
     ({ error } = await sb.from("deliveries").insert({
-      user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo
+      user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo, observacao
     }));
   }
   btn.disabled = false;
@@ -1640,6 +1647,7 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   el("ent-gasolina").value = 0;
   el("ent-sulfur").value = 0;
   el("ent-madeira").value = 0;
+  el("ent-observacao").value = "";
   await carregarTudo();
   if (eraEdicao) {
     mostrarPainel(origem);
@@ -1667,6 +1675,7 @@ function entrarModoEdicao(entrega, origem) {
   el("ent-gasolina").value = entrega.gasolina || 0;
   el("ent-sulfur").value = entrega.sulfur || 0;
   el("ent-madeira").value = entrega.madeira || 0;
+  el("ent-observacao").value = entrega.observacao || "";
   const seletor = el("ent-lider");
   if (entrega.lider && ![...seletor.options].some(o => o.value === entrega.lider)) {
     const opcao = document.createElement("option");
@@ -1695,6 +1704,7 @@ el("btn-cancelar-edicao").addEventListener("click", () => {
   el("ent-gasolina").value = 0;
   el("ent-sulfur").value = 0;
   el("ent-madeira").value = 0;
+  el("ent-observacao").value = "";
   el("erro-entrega").textContent = "";
   mostrarPainel(origem);
 });
@@ -1944,12 +1954,33 @@ document.addEventListener("click", async (ev) => {
   }
 
   if (alvo.dataset.excluirEntrega) {
-    if (!confirm("Excluir esta entrega?")) return;
+    if (alvo.dataset.confirmarExclusao !== "1") {
+      alvo.dataset.confirmarExclusao = "1";
+      alvo.textContent = "Confirmar exclusão?";
+      alvo.classList.add("btn-confirmar-exclusao");
+      setTimeout(() => {
+        if (alvo.isConnected && alvo.dataset.confirmarExclusao === "1") {
+          alvo.dataset.confirmarExclusao = "";
+          alvo.textContent = "Excluir";
+          alvo.classList.remove("btn-confirmar-exclusao");
+        }
+      }, 4000);
+      return;
+    }
     alvo.disabled = true;
-    const { error } = await sb.from("deliveries")
-      .delete().eq("id", alvo.dataset.excluirEntrega);
-    if (error) { alert("Não consegui excluir. Tente de novo."); alvo.disabled = false; return; }
+    alvo.textContent = "Excluindo…";
+    const { data: excluidas, error } = await sb.from("deliveries")
+      .delete().eq("id", alvo.dataset.excluirEntrega).select("id");
+    if (error || !excluidas?.length) {
+      alert("Não consegui excluir esta entrega. Ela pode já ter sido confirmada pelo Comando — atualize a página e tente de novo.");
+      alvo.disabled = false;
+      alvo.dataset.confirmarExclusao = "";
+      alvo.textContent = "Excluir";
+      alvo.classList.remove("btn-confirmar-exclusao");
+      return;
+    }
     await carregarTudo();
+    alert("Entrega excluída ✅");
   }
 
   if (alvo.dataset.aprovarEntrega) {
@@ -2108,11 +2139,11 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   for (const e of estado.todasEntregas) {
     if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
   }
-  const diaSemana = (new Date().getDay() + 6) % 7; // 0 = segunda
+  const diaSemana = new Date().getDay(); // 0 = domingo ... 6 = sábado
   const diasRestantes = 6 - diaSemana;
   const prazo = diasRestantes === 0
-    ? "⏰ *A semana fecha HOJE (domingo)!*"
-    : `⏰ A semana fecha domingo — faltam ${diasRestantes} dia(s).`;
+    ? "⏰ *A semana fecha HOJE (sábado)!*"
+    : `⏰ A semana fecha sábado — faltam ${diasRestantes} dia(s).`;
 
   let texto = `💀 *CLÃ DEAD — FARM DA SEMANA* (${semana.texto})\n${prazo}\n`;
   if (estado.metas) {

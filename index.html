@@ -10,7 +10,7 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=19">
+<link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body class="login-ativo">
 
@@ -37,6 +37,12 @@
 </nav>
 
 <main>
+  <!-- Aviso: código de membro não reconhecido (seguidor) -->
+  <section id="aviso-convite" class="cartao aviso-convite oculto">
+    <h2>⚠️ Código de membro não reconhecido</h2>
+    <p>O código informado na criação da conta não foi reconhecido, então você entrou como <strong>seguidor</strong>: pode ver o ranking, as semanas anteriores e o registro oficial, mas ainda não registra farm. Peça o código de membro ao Comando — depois é só avisar que o Comando te passa pra membro aqui no site.</p>
+  </section>
+
   <!-- Aviso de configuração pendente -->
   <section id="aviso-config" class="cartao aviso oculto">
     <h2>Site quase pronto ⚙️</h2>
@@ -159,6 +165,8 @@
           <select id="ent-lider" required>
             <option value="">Selecione o Comando…</option>
           </select>
+          <label for="ent-observacao">Observação (opcional)</label>
+          <input id="ent-observacao" type="text" placeholder="Ex.: entreguei no baú da base, faltam 20…" maxlength="160">
           <p class="dica oculto" id="editando-aviso"></p>
           <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Enviar entrega</button>
           <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-edicao">Cancelar edição</button>
@@ -418,6 +426,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

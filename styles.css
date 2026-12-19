@@ -708,3 +708,8 @@ body.login-ativo > footer {
 .ficha-titulo { font-weight: 800; letter-spacing: .05em; margin: 4px 0 8px; }
 
 .carteirinha-teste { margin-top: 6px; color: #fde68a; font-weight: 700; font-size: .85rem; }
+
+/* v20: aviso de código não reconhecido + confirmação de exclusão em 2 toques */
+.aviso-convite { border: 1px solid #b45309; background: #2a1503; }
+.aviso-convite h2 { color: #fbbf24; }
+.btn-confirmar-exclusao { background: #dc2626 !important; color: #fff !important; border-color: #dc2626 !important; }
