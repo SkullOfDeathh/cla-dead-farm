@@ -1117,7 +1117,7 @@ function prazoTeste(r) {
 function carteirinhaHTML(r) {
   return `<div class="carteirinha" aria-label="Carteirinha ${escapar(r.codigo)}">
     <div class="carteirinha-topo">
-      <div><div class="carteirinha-cla">💀 CLÃ DEAD · OXIDE MOBILE</div><div class="carteirinha-titulo">Carteirinha de membro</div></div>
+      <div><div class="carteirinha-cla">💀 DEAD FARM (DF) · CLÃ DEAD</div><div class="carteirinha-titulo">Carteirinha de membro</div></div>
       <div class="carteirinha-codigo">${escapar(r.codigo)}</div>
     </div>
     <div class="carteirinha-nick">${escapar(nomeExibicaoRegistro(r))}</div>
@@ -1145,7 +1145,7 @@ function gerarCanvasCarteirinha(r) {
   ctx.beginPath(); ctx.roundRect(6, 6, 1188, 748, 42); ctx.fill();
   ctx.strokeStyle = "#b91c1c"; ctx.lineWidth = 8; ctx.stroke();
   ctx.globalAlpha = .10; ctx.font = "340px serif"; ctx.fillText("💀", 880, 700); ctx.globalAlpha = 1;
-  ctx.fillStyle = "#fca5a5"; ctx.font = "700 34px Arial"; ctx.fillText("💀 CLÃ DEAD · OXIDE MOBILE", 56, 84);
+  ctx.fillStyle = "#fca5a5"; ctx.font = "700 34px Arial"; ctx.fillText("💀 DEAD FARM (DF) · CLÃ DEAD", 56, 84);
   ctx.fillStyle = "#ffffff"; ctx.font = "800 52px Arial"; ctx.fillText("Carteirinha de membro", 56, 148);
   ctx.fillStyle = "#b91c1c"; ctx.beginPath(); ctx.roundRect(900, 48, 244, 92, 18); ctx.fill();
   ctx.fillStyle = "#ffffff"; ctx.font = "900 58px Arial"; ctx.textAlign = "center"; ctx.fillText(r.codigo, 1022, 112); ctx.textAlign = "left";
@@ -2173,7 +2173,7 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   }
   const totalCla = somarEntregas(estado.todasEntregas);
 
-  let texto = `💀 **CLÃ DEAD — FARM DA SEMANA** (${semana.texto})\n`;
+  let texto = `💀 **DEAD FARM (DF) — FARM DA SEMANA** (${semana.texto})\n`;
   if (estado.metas) {
     texto += `🎯 Meta por membro: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira}\n`;
   }
@@ -2237,7 +2237,7 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
       ? "⏰ *A semana fecha HOJE (sábado)!*"
       : `⏰ A semana fecha sábado — restam ${diasFarm} dia(s) de farm.`);
 
-  let texto = `💀 *CLÃ DEAD — FARM DA SEMANA* (${semana.texto})\n${prazo}\n`;
+  let texto = `💀 *DEAD FARM (DF) — FARM DA SEMANA* (${semana.texto})\n${prazo}\n`;
   if (estado.metas) {
     texto += `🎯 Meta: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira}\n`;
   }
