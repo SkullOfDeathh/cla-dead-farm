@@ -479,7 +479,7 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
   const { data, error } = await sb.auth.signUp({
     email,
     password: senha,
-    options: { data: { display_name: nome, codigo_entrada: codigoEntrada } }
+    options: { data: { display_name: nome, codigo_entrada: codigoEntrada, id_oxide: el("cad-id-oxide").value.trim() } }
   });
   if (error) {
     el("erro-cadastro").textContent = mensagemErroAuth(error);
@@ -1201,9 +1201,9 @@ function renderizarRegistro(admin) {
   const emTeste = registros.filter(r => r.status === "em_teste").length;
   const anteriores = registros.filter(r => r.numero < 33).length;
   const identificar = registros.filter(r => r.nome === "A identificar").length;
-  // Meu registro: a ficha é ligada ao nick, não à conta. Quem tem o mesmo nick vê a própria ficha.
-  const meuNick = normalizarNick(estado.perfil?.display_name);
-  const meuRegistro = admin ? null : (registros.find(r => meuNick && normalizarNick(r.nick_oxide) === meuNick) || registros.find(r => meuNick && normalizarNick(r.nome) === meuNick) || null);
+  // Meu registro: a ficha é ligada ao ID no Oxide (única coisa que não muda nunca), não ao nick nem à conta.
+  const meuIdOxide = normalizarNick(estado.perfil?.id_oxide);
+  const meuRegistro = admin ? null : (registros.find(r => meuIdOxide && normalizarNick(r.id_oxide) === meuIdOxide) || null);
   const minhaPatente = patentePorId(estado.perfil?.patente_id);
   const minhas = admin
     ? ["Acesso total do Comando (conta geral)"]
@@ -1214,7 +1214,8 @@ function renderizarRegistro(admin) {
       ? `<p class="quando">Conta geral (admin): não tem ficha pessoal no registro. Use o formulário abaixo para adicionar e editar as fichas dos membros e candidatos.</p>`
       : meuRegistro
         ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button>`
-        : `<p class="quando">Ainda não há uma ficha com o seu nick (<strong>${escapar(estado.perfil?.display_name || "")}</strong>) no registro oficial. Quando o Comando registrar sua ficha com esse nick, ela aparece aqui.</p>`}
+        : `<p class="quando">${meuIdOxide ? `Ainda não há uma ficha com o seu ID no Oxide (<strong>${escapar(estado.perfil?.id_oxide || "")}</strong>) no registro oficial. Quando o Comando registrar sua ficha com esse ID, ela aparece aqui.` : "Informe seu ID no Oxide para ligar sua conta à sua ficha do registro oficial — o ID é a única coisa que não muda nunca."}</p>`}
+    ${admin ? "" : `<div class="linha-form"><label for="meu-id-oxide">Seu ID no Oxide</label><input id="meu-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40" value="${escapar(estado.perfil?.id_oxide || "")}"><button type="button" class="btn btn-mini btn-primario" data-salvar-id-oxide="1">Salvar ID</button></div>`}
     <h3 class="subtitulo-secao">Minha patente</h3>
     <p><span class="codigo-badge">${escapar(codigoMembro(estado.perfil) || "—")}</span> <strong>${escapar(nomePatente(estado.perfil) || "Sem patente")}</strong>${minhaPatente?.descricao ? `<br><span class="quando">${escapar(minhaPatente.descricao)}</span>` : ""}</p>
     <p class="quando">${(estado.perfil?.tipo_acesso === "seguidor")
@@ -1227,7 +1228,7 @@ function renderizarRegistro(admin) {
       <div class="resumo-numero"><span class="valor">${ativos}</span><span class="legenda">✅ ativos/aprovados</span></div>
       <div class="resumo-numero"><span class="valor">${identificar}</span><span class="legenda">🔎 a identificar</span></div>
     </div>
-    <p class="quando">As fichas são ligadas ao nick do jogador, sem cargo e sem ligação direta com contas do site. Quem entra com o mesmo nick de uma ficha vê o próprio registro em “Meu registro”.</p>`;
+    <p class="quando">As fichas são ligadas ao ID no Oxide do jogador — a única coisa que não muda nunca — sem cargo e sem ligação direta com contas do site. Quem entra com o mesmo ID de uma ficha vê o próprio registro em “Meu registro”.</p>`;
   const filtro = el("registro-filtro")?.value || "todos";
   const busca = normalizarNick(el("registro-busca")?.value || "");
   const filtrados = registros.filter(r => {
@@ -1332,10 +1333,10 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
       ? proximoNumeroLivreAnterior()
       : Math.max(36, ...estado.registros.map(r => r.numero)) + 1;
   }
-  const nickInformado = normalizarNick(el("registro-nick").value);
-  if (nickInformado) {
-    const duplicado = estado.registros.find(r => String(r.id) !== id && r.nome !== "A identificar" && normalizarNick(r.nick_oxide) === nickInformado);
-    if (duplicado) { el("erro-registro").textContent = `Já existe a ficha ${duplicado.codigo} com o nick ${duplicado.nick_oxide}. Edite aquela ficha em vez de criar outra.`; return; }
+  const idOxideInformado = normalizarNick(el("registro-id-oxide").value);
+  if (idOxideInformado) {
+    const duplicado = estado.registros.find(r => String(r.id) !== id && normalizarNick(r.id_oxide) === idOxideInformado);
+    if (duplicado) { el("erro-registro").textContent = `Já existe a ficha ${duplicado.codigo} com o ID no Oxide ${duplicado.id_oxide}. Edite aquela ficha em vez de criar outra.`; return; }
   }
   const dados = {
     numero,
@@ -1943,9 +1944,16 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide]");
   if (!alvo) return;
 
+  if (alvo.dataset.salvarIdOxide) {
+    const novoId = el("meu-id-oxide").value.trim();
+    const { error } = await sb.rpc("salvar_meu_id_oxide", { p_id_oxide: novoId });
+    if (error) { alert("Não consegui salvar seu ID no Oxide. Tente de novo."); return; }
+    await carregarTudo();
+    return;
+  }
   if (alvo.dataset.carteirinha) {
     const registro = estado.registros.find(r => String(r.id) === alvo.dataset.carteirinha);
     if (registro) baixarCarteirinha(registro);
