@@ -423,6 +423,7 @@ end $$;
 
 -- ---------- R-SEM-1 (BUG-8): pendente antiga aparece na fila do Comando ----------
 reset role;
+select set_config('request.jwt.claims', '', true);
 
 -- Entrega de 10 dias atrás, pendente (contexto interno mantém a data).
 do $$
@@ -474,6 +475,7 @@ end $$;
 
 -- ---------- R-ADM-1 (BUG-10): último admin não se rebaixa pelo role ----------
 reset role;
+select set_config('request.jwt.claims', '', true);
 update public.profiles set role = 'member'
  where role = 'admin' and id <> '20000000-0000-4000-8000-000000000001';
 
