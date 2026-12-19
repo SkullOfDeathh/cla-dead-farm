@@ -3542,7 +3542,16 @@ function pararAoVivo() {
 // ---------- PWA: service worker + instalação ----------
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => { /* sem SW o site segue normal */ });
+    navigator.serviceWorker.register("/sw.js")
+      .then((reg) => reg.update())
+      .catch(() => { /* sem SW o site segue normal */ });
+  });
+  // Versão nova assumiu o controle: recarrega uma vez pra aplicar na hora.
+  let recarregou = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (recarregou) return;
+    recarregou = true;
+    location.reload();
   });
 }
 (function instalarApp() {
