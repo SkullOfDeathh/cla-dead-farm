@@ -260,7 +260,7 @@ h2, h3, .marca h1, .semana, .resumo-numero .valor, .ranking-lista .pct, .bento-n
   .cabecalho-semana { flex-direction: column; }
   .logo-cla { width: 64px; height: 64px; }
   .subtitulo { font-size: 0.7rem; letter-spacing: 0.08em; }
-  .resumo-numeros { grid-template-columns: repeat(2, 1fr); }
+
 }
 .usuario-box .usuario { color: var(--vermelho-claro); }
 
@@ -1411,3 +1411,7 @@ body.login-ativo > footer {
 .anel-mini { width: 58px; height: 58px; }
 .anel-mini .anel-centro { width: 44px; height: 44px; font-size: 0.95rem; background: var(--superficie-2); }
 .ranking-pct .anel { margin-left: auto; }
+
+@media (max-width: 640px) {
+  .resumo-numeros { grid-template-columns: repeat(2, 1fr); }
+}

@@ -1,8 +1,8 @@
 // DEAD FARM — service worker do PWA.
 // Estratégia: rede primeiro pra tudo (dados do Supabase nunca ficam velhos);
 // cache só como reserva offline pros arquivos do app.
-const CACHE = "deadfarm-v46";
-const ARQUIVOS = ["/", "/index.html", "/styles.css?v=46", "/app.js?v=46", "/config.js?v=2", "/logo.png", "/icon-192.png", "/icon-512.png", "/manifest.json"];
+const CACHE = "deadfarm-v47";
+const ARQUIVOS = ["/", "/index.html", "/styles.css?v=47", "/app.js?v=47", "/config.js?v=2", "/logo.png", "/icon-192.png", "/icon-512.png", "/manifest.json"];
 
 self.addEventListener("install", (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
