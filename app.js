@@ -1089,7 +1089,9 @@ function normalizarNick(texto) {
   return (texto || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 function nomeExibicaoRegistro(r) {
-  return r.nome || r.nick_oxide || "A identificar";
+  const nome = (r.nome || "").trim();
+  const nick = (r.nick_oxide || "").trim();
+  return nome || nick || "A identificar";
 }
 function fichaDoRegistro(r, meu) {
   return `
