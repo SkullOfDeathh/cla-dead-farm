@@ -800,9 +800,7 @@ function renderizarTudo(admin) {
   const eventoHoje = diaSemFarmHoje();
   el("aviso-evento").classList.toggle("oculto", !eventoHoje);
   if (eventoHoje) {
-    el("aviso-evento-texto").textContent = eventoHoje.motivo
-      ? `Motivo: ${eventoHoje.motivo}. O farm de hoje não é obrigatório e o ritmo da semana já desconta esse dia.`
-      : "O clã está em outro evento hoje, então o farm de hoje não é obrigatório. O ritmo da semana já desconta esse dia.";
+    el("aviso-evento-texto").textContent = eventoHoje.motivo || "evento do clã";
   }
   renderizarDiasSemFarm();
   const selNovoLider = el("novo-lider-cargo");
@@ -2232,7 +2230,7 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   }
   const diasFarm = diasFarmRestantes();
   const eventoHoje = diaSemFarmHoje();
-  const prazo = (eventoHoje ? `🎉 *Hoje é dia de evento${eventoHoje.motivo ? ` (${eventoHoje.motivo})` : ""} — farm não obrigatório!*\n` : "") +
+  const prazo = (eventoHoje ? `🎉 *A Meta de Hoje não é obrigatória, foque no evento: ${eventoHoje.motivo || "evento do clã"}*\n` : "") +
     (diasFarm === 0
       ? "⏰ *A semana fecha HOJE (sábado)!*"
       : `⏰ A semana fecha sábado — restam ${diasFarm} dia(s) de farm.`);
