@@ -60,11 +60,10 @@ function rotuloComando(e) {
   return ` · entregue para <strong>${escapar(e.lider)}</strong>${e.cargo ? ` (${escapar(e.cargo)})` : ""}`;
 }
 
-const svgRecurso = (path) => `<svg class="icone-recurso" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 const RECURSOS = [
-  { chave: "gasolina", rotulo: "Gasolina", emoji: "⛽", svg: svgRecurso('<path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M15 9l3-2v6a2 2 0 0 0 4 0V9.5L19 6"/><path d="M8 7h4v4H8z"/>') },
-  { chave: "sulfur",   rotulo: "Sulfur",   emoji: "🧪", svg: svgRecurso('<path d="M10 3h4"/><path d="M11 3v5.2L5.8 18a2 2 0 0 0 1.8 3h8.8a2 2 0 0 0 1.8-3L13 8.2V3"/><path d="M8 14h8"/>') },
-  { chave: "madeira",  rotulo: "Madeira",  emoji: "🪵", svg: svgRecurso('<circle cx="7" cy="17" r="3.2"/><circle cx="16.5" cy="17" r="3.2"/><circle cx="11.7" cy="10.5" r="3.2"/><path d="M7 17h.01M16.5 17h.01M11.7 10.5h.01"/>') }
+  { chave: "gasolina", rotulo: "Gasolina", emoji: "⛽", svg: '<img class="icone-recurso" src="icone-gasolina.png" alt="" aria-hidden="true">' },
+  { chave: "sulfur",   rotulo: "Sulfur",   emoji: "🧪", svg: '<img class="icone-recurso" src="icone-sulfur.png" alt="" aria-hidden="true">' },
+  { chave: "madeira",  rotulo: "Madeira",  emoji: "🪵", svg: '<img class="icone-recurso" src="icone-madeira.png" alt="" aria-hidden="true">' }
 ];
 
 const configurado =
@@ -2342,8 +2341,8 @@ function renderizarRanking() {
     a.display_name.localeCompare(b.display_name)
   );
 
-  const medalhaSvg = (n, cor) => `<svg class="medalha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="${cor}"/><circle cx="12" cy="13" r="5.4" fill="rgba(0,0,0,0.18)"/><text x="12" y="17" text-anchor="middle" font-size="9" font-weight="700" fill="#1a1206" font-family="Rajdhani, sans-serif">${n}</text><path d="M8.5 2.5 12 7l3.5-4.5" stroke="${cor}" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`;
-  const medalhas = [medalhaSvg(1, "#f5b301"), medalhaSvg(2, "#c9ced6"), medalhaSvg(3, "#d08a4e")];
+  const medalhaSvg = (n, cor, corFita) => `<svg class="medalha" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 1.8 12 8l4-6.2 2.6 1.2L15 9.4a7.4 7.4 0 1 1-6 0L5.4 3z" fill="${corFita}"/><circle cx="12" cy="15" r="6.6" fill="${cor}"/><circle cx="12" cy="15" r="5" fill="rgba(255,255,255,0.22)"/><text x="12" y="18.6" text-anchor="middle" font-size="8.4" font-weight="700" fill="#241a05" font-family="Rajdhani, sans-serif">${n}</text></svg>`;
+  const medalhas = [medalhaSvg(1, "#f5b301", "#e01e26"), medalhaSvg(2, "#c9ced6", "#3a3f4a"), medalhaSvg(3, "#d08a4e", "#7a3b1e")];
   const podio = linhas.slice(0, 3);
   const resto = linhas.slice(3);
 

@@ -1429,7 +1429,7 @@ body.login-ativo > footer {
 }
 
 /* ---------- v49 Pacote C: ícones, micro-interações, selos ---------- */
-.icone-recurso { width: 1.05em; height: 1.05em; vertical-align: -0.18em; color: var(--vermelho-suave); }
+.icone-recurso { height: 1.25em; width: auto; vertical-align: -0.28em; }
 .medalha { width: 1.35em; height: 1.35em; vertical-align: -0.32em; }
 .barra-item .barra-icone svg { width: 23px; height: 23px; display: block; }
 .barra-item .barra-icone { line-height: 0; }
