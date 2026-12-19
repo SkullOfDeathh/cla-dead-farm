@@ -1217,7 +1217,7 @@ function renderizarRegistro(admin) {
         : `<p class="quando">Ainda não há uma ficha com o seu nick (<strong>${escapar(estado.perfil?.display_name || "")}</strong>) no registro oficial. Quando o Comando registrar sua ficha com esse nick, ela aparece aqui.</p>`}
     <h3 class="subtitulo-secao">Minha patente</h3>
     <p><span class="codigo-badge">${escapar(codigoMembro(estado.perfil) || "—")}</span> <strong>${escapar(nomePatente(estado.perfil) || "Sem patente")}</strong>${minhaPatente?.descricao ? `<br><span class="quando">${escapar(minhaPatente.descricao)}</span>` : ""}</p>
-    <p class="quando">${ehSeguidor()
+    <p class="quando">${(estado.perfil?.tipo_acesso === "seguidor")
       ? "Você acompanha o clã como seguidor: ranking, semanas anteriores e registro oficial. Pra registrar farm, peça o código de membro ao Comando."
       : minhas.length ? `Permissões da sua patente: ${minhas.map(escapar).join(" · ")}` : "Sua patente não tem permissões administrativas — você registra entregas e acompanha o farm normalmente."}</p>`;
   el("registro-resumo").innerHTML = `
