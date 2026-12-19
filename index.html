@@ -4,13 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#070708">
+<meta name="color-scheme" content="dark">
 <title>DEAD FARM (DF) | Clã Dead · Oxide Mobile</title>
 <meta name="description" content="DEAD FARM (DF) — controle de farm do Clã Dead (Skull of Death) no Oxide Mobile: registre entregas de Gasolina, Sulfur e Madeira e acompanhe a meta da semana.">
 <meta property="og:title" content="DEAD FARM (DF) — Controle de Farm do Clã Dead">
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=29">
+<link rel="stylesheet" href="styles.css?v=35">
 </head>
 <body class="login-ativo">
 
@@ -40,7 +41,7 @@
   <!-- Aviso: código de membro não reconhecido (seguidor) -->
   <section id="aviso-convite" class="cartao aviso-convite oculto">
     <h2>⚠️ Código de membro não reconhecido</h2>
-    <p>O código informado na criação da conta não foi reconhecido, então você entrou como <strong>seguidor</strong>: pode ver o ranking, as semanas anteriores e o registro oficial, mas ainda não registra farm. Peça o código de membro ao Comando — depois é só avisar que o Comando te passa pra membro aqui no site.</p>
+    <p>O código não foi reconhecido e você entrou como <strong>seguidor</strong>: vê o ranking e o registro, mas ainda não registra farm. Pede o código de membro ao Comando que ele te passa pra membro aqui no site.</p>
   </section>
 
   <!-- Aviso: hoje é dia de evento (farm não obrigatório) -->
@@ -89,10 +90,10 @@
         <p class="dica">Digite seu e-mail e enviamos um link pra você criar uma senha nova.</p>
         <label for="rec-email">E-mail</label>
         <input id="rec-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
-        <button class="btn btn-primario btn-grande" type="submit">Enviar link de recuperação</button>
+        <button class="btn btn-primario btn-grande" type="submit">Enviar link</button>
         <p class="msg-erro" id="erro-recuperar" role="alert"></p>
         <p class="msg-ok" id="ok-recuperar" role="status"></p>
-        <button class="link-esqueci" id="btn-voltar-login" type="button">Voltar pra tela de entrar</button>
+        <button class="link-esqueci" id="btn-voltar-login" type="button">Voltar</button>
       </form>
 
       <form id="form-nova-senha" class="oculto" novalidate>
@@ -108,7 +109,7 @@
       </form>
 
       <form id="form-cadastro" class="oculto" novalidate>
-        <label for="cad-nome">Seu nome no clã</label>
+        <label for="cad-nome">Seu nome do jogo</label>
         <input id="cad-nome" type="text" autocomplete="nickname" placeholder="Ex.: 4Alvs" maxlength="40" required>
         <label for="cad-email">E-mail</label>
         <input id="cad-email" type="email" autocomplete="email" inputmode="email" placeholder="seu@email.com" required>
@@ -124,7 +125,7 @@
           <button class="btn-olho" type="button" data-alvo="cad-senha" aria-label="Mostrar senha">👁️</button>
         </div>
         <button class="btn btn-primario btn-grande" type="submit">Criar conta</button>
-        <p class="dica">Depois de criar, confirme seu e-mail. Membros aguardam a aprovação do Comando; seguidores entram direto após confirmar o e-mail.</p>
+        <p class="dica">Depois de criar, confirma seu e-mail. Membro aguarda o Comando aprovar; seguidor entra direto.</p>
         <p class="msg-erro" id="erro-cadastro" role="alert"></p>
         <p class="msg-ok" id="ok-cadastro" role="status"></p>
       </form>
@@ -148,7 +149,7 @@
       <h2 id="pendente-titulo">Aguardando aprovação</h2>
       <p id="pendente-texto">Sua conta foi criada, <strong id="pendente-nome"></strong>. Assim que o Comando aprovar seu acesso, você já pode registrar suas entregas aqui.</p>
       <ul class="checklist-pendente" id="pendente-checklist"></ul>
-      <p class="dica">Pode deixar esta tela aberta: ela abre sozinha quando aprovar.</p>
+      <p class="dica">Deixa esta tela aberta — ela abre sozinha quando o Comando aprovar.</p>
       <p class="dica">Pra agilizar, avise no grupo do clã que você se cadastrou como <strong id="pendente-nome-grupo"></strong>.</p>
       <button id="btn-atualizar-pendente" class="btn btn-secundario btn-grande" type="button">Verificar de novo</button>
     </div>
@@ -210,13 +211,13 @@
           </div>
           <label for="ent-lider">Entregue para qual Comando?</label>
           <select id="ent-lider" required>
-            <option value="">Selecione o Comando…</option>
+            <option value="">Escolhe o Comando…</option>
           </select>
           <label for="ent-observacao">Observação (opcional)</label>
           <input id="ent-observacao" type="text" placeholder="Ex.: entreguei no baú da base, faltam 20…" maxlength="160">
           <p class="dica oculto" id="editando-aviso"></p>
           <p class="confirmacao-viva" id="confirmacao-entrega" role="status"></p>
-          <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Enviar entrega</button>
+          <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Registrar entrega</button>
           <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-edicao">Cancelar edição</button>
           <p class="msg-erro" id="erro-entrega" role="alert"></p>
           <p class="msg-ok" id="ok-entrega" role="status"></p>
@@ -242,7 +243,7 @@
     <div id="painel-ranking" class="painel oculto">
       <div class="cartao">
         <h2>Ranking da semana 🏆</h2>
-        <p class="dica">Quem mais farmou, contando só entregas aprovadas pelo Comando.</p>
+        <p class="dica">Só conta entrega aprovada pelo Comando.</p>
         <div id="ranking-semana"></div>
       </div>
     </div>
@@ -261,7 +262,7 @@
     <div id="painel-registro" class="painel oculto">
       <div class="cartao">
         <h2>Registro oficial da DEAD 🎖️</h2>
-        <p class="dica">Cada membro tem um número oficial no formato <strong>D-001</strong>. O Comando é o <strong>D-033</strong>; os registros anteriores ficam guardados na ordem, mesmo de quem não está mais no clã.</p>
+        <p class="dica">Cada membro tem seu número oficial (<strong>D-001</strong>, <strong>D-002</strong>…). O Comando é o <strong>D-033</strong>. Quem saiu continua no registro, na ordem.</p>
         <div id="minhas-permissoes"></div>
         <div id="registro-resumo"></div>
         <label for="registro-busca">Buscar ficha (nick, nome, ID ou código)</label>
@@ -283,8 +284,8 @@
       </div>
 
       <div class="cartao oculto" id="registro-admin">
-        <h2 id="registro-form-titulo">Adicionar registro</h2>
-        <p class="dica">Adicione registros novos ou edite os existentes. Sem número, o site usa o próximo lugar livre antes do D-033. Se o número for de um lugar “A identificar”, o registro novo ocupa esse lugar. Se o número já tiver um registro real, o site empurra os registros seguintes para manter a ordem, sem mexer no D-033.</p>
+        <h2 id="registro-form-titulo">Adicionar ficha</h2>
+        <p class="dica">Sem número, a ficha entra no próximo lugar livre antes do D-033. Número de lugar “A identificar” ocupa esse lugar. Número já ocupado empurra as fichas seguintes — o D-033 nunca muda.</p>
         <form id="form-registro" novalidate>
           <input id="registro-id" type="hidden">
           <p class="ficha-titulo">📋 DADOS DO CANDIDATO</p>
@@ -319,7 +320,7 @@
           <input id="registro-data" type="date">
           <label for="registro-observacao">Observação</label>
           <input id="registro-observacao" type="text" placeholder="Ex.: saiu em 2025, fundador, a confirmar…" maxlength="160">
-          <button class="btn btn-primario btn-grande" type="submit" id="btn-salvar-registro">Adicionar registro</button>
+          <button class="btn btn-primario btn-grande" type="submit" id="btn-salvar-registro">Adicionar ficha</button>
           <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-registro">Cancelar edição</button>
           <button class="btn btn-secundario btn-grande" type="button" id="btn-criar-anteriores">Criar lugares D-001 a D-032</button>
           <p class="msg-erro" id="erro-registro" role="alert"></p>
@@ -344,6 +345,31 @@
       </div>
     </div>
 
+    <!-- Liderança: sugestões pra quem comanda (só admin/gestão) -->
+    <div id="painel-lideranca" class="painel oculto">
+      <div class="cartao">
+        <h2>🛡️ Liderança</h2>
+        <p class="dica">Aqui o site só <strong>sugere</strong>: ritmo, cobrança e meta. Quem decide é a liderança — nada muda sozinho.</p>
+        <p class="msg-ok" id="ok-lideranca" role="status"></p>
+      </div>
+      <div class="cartao">
+        <h2>Ritmo da semana</h2>
+        <div id="lideranca-ritmo"></div>
+      </div>
+      <div class="cartao">
+        <h2>Quem precisa de empurrão</h2>
+        <div id="lideranca-empurrao"></div>
+      </div>
+      <div class="cartao">
+        <h2>Meta sugerida — próxima semana</h2>
+        <div id="lideranca-meta"></div>
+      </div>
+      <div class="cartao">
+        <h2>Outras sugestões</h2>
+        <div id="lideranca-sugestoes"></div>
+      </div>
+    </div>
+
     <!-- Admin: aprovações -->
     <div id="painel-aprovacoes" class="painel oculto">
       <div class="cartao">
@@ -356,14 +382,14 @@
       </div>
       <div class="cartao">
         <h2>Seguidores</h2>
-        <p class="dica">Contas sem código de membro. Seguidor acompanha o clã, mas não registra farm nem recebe número D-001. Para virar membro, aprove abaixo escolhendo a patente.</p>
+        <p class="dica">Sem código, sem farm e sem número oficial. Pra virar membro: escolhe a patente e aprova abaixo.</p>
         <div id="lista-seguidores"></div>
       </div>
       <div class="cartao">
         <h2>Códigos de entrada 🔑</h2>
         <p class="dica">Só membros do clã devem ter um código ativo. Quem cria conta com código válido entra como membro (aguardando sua aprovação); sem código, entra como seguidor.</p>
         <form id="form-codigo-entrada" novalidate>
-          <label for="novo-codigo">Código (vazio = gerar automático)</label>
+          <label for="novo-codigo">Código — vazio gera um automático</label>
           <input id="novo-codigo" type="text" placeholder="Código de membro" maxlength="40">
           <label for="novo-codigo-descricao">Descrição</label>
           <input id="novo-codigo-descricao" type="text" placeholder="Ex.: código dos membros atuais" maxlength="120">
@@ -380,7 +406,7 @@
     <!-- Admin: metas -->
     <div id="painel-metas" class="painel oculto">
       <div class="cartao">
-        <h2>Metas da semana (por membro)</h2>
+        <h2>Meta da semana (por membro)</h2>
         <form id="form-metas" novalidate>
           <div class="recursos-form">
             <div class="campo-recurso">
@@ -423,8 +449,8 @@
     <!-- Admin: aprovar entregas -->
     <div id="painel-aprovar-entregas" class="painel oculto">
       <div class="cartao">
-        <h2>Entregas aguardando confirmação</h2>
-        <p class="dica">Confira com o Comando se a entrega aconteceu mesmo e aprove. Só entregas aprovadas contam pra meta.</p>
+        <h2>Entregas aguardando aprovação</h2>
+        <p class="dica">Confere se a entrega aconteceu e aprova. Só aprovada conta pra meta.</p>
         <div id="lista-entregas-pendentes"></div>
         <div id="bloco-entregas-antigas" class="oculto">
           <h3 class="subtitulo-secao">Pendentes de semanas anteriores</h3>
@@ -458,7 +484,7 @@
     <div id="painel-permissoes" class="painel oculto">
       <div class="cartao">
         <h2>Permissões por patente 🎖️</h2>
-        <p class="dica">A patente manda no acesso: escolha uma patente e ligue ou desligue cada permissão. Vale na hora pra todos os membros daquela patente — no menu do site e no banco de dados. Todas as patentes podem ser editadas aqui; quem altera é quem tiver a permissão de gerenciar permissões/patentes na própria patente.</p>
+        <p class="dica">A patente manda no acesso. Liga ou desliga cada permissão — vale na hora pra todos da patente, no site e no banco. Só altera quem tem permissão de gerenciar patentes/permissões.</p>
         <label for="permissoes-patente">Patente</label>
         <select id="permissoes-patente"></select>
         <div id="lista-permissoes"></div>
@@ -501,6 +527,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>

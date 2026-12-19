@@ -109,6 +109,9 @@ const estado = {
   rankingErro: false,
   pendentesAntigas: [], // entregas pendentes de semanas anteriores
   metasAnteriores: null, // meta da semana passada { gasolina, sulfur, madeira, week_start }
+  ritmoLideranca: null, // linhas da RPC ritmo_semana (ou fallback local) — aba Liderança
+  metaSugerida: null,   // { gasolina: {...}, sulfur: {...}, madeira: {...} } — só sugestão
+  liderancaFonte: "",   // "banco" (RPC) ou "local" (fallback calculado na tela)
   renderPendente: false,
   assinaturaDados: ""
 };
@@ -122,9 +125,9 @@ function erroAmigavel(erro, contexto = "Isso") {
   const tecnica = /duplicate key|violates|permission denied|row-level security|jwt|failed to fetch|networkerror|invalid input|does not exist|relation .* does not|syntax error|pgrst|fetch/i.test(original);
   if (original && !tecnica && !m.includes("nada foi alterado")) return original;
   const codigo = (erro && erro.code) || "";
-  if (codigo === "42501" || m.includes("permission") || m.includes("row-level security") || m.includes("permiss")) return `${contexto}: sem permissão pra isso.`;
+  if (codigo === "42501" || m.includes("permission") || m.includes("row-level security") || m.includes("permiss")) return `${contexto}: sua patente não permite isso. Fala com o Comando.`;
   if (m.includes("failed to fetch") || m.includes("network") || m.includes("offline")) return `${contexto}: sem conexão. Confira a internet e tente de novo.`;
-  if (codigo === "23505" || m.includes("duplicate") || m.includes("unique")) return `${contexto}: já existe um registro assim.`;
+  if (codigo === "23505" || m.includes("duplicate") || m.includes("unique")) return `${contexto}: já existe. Confere os dados e tenta de novo.`;
   if (m.includes("nada foi alterado")) return `${contexto}: nada foi alterado — pode ser permissão.`;
   return `${contexto}: não consegui. Tente de novo.`;
 }
@@ -274,11 +277,11 @@ function seloStatusEntrega(e) {
   const s = statusEntrega(e);
   if (s === "aprovada") return `<span class="status status-completo">✅ aprovada</span>`;
   if (s === "rejeitada") return `<span class="status status-nao-iniciou">❌ rejeitada</span>`;
-  return `<span class="status status-andamento">⏳ aguardando confirmação</span>`;
+  return `<span class="status status-andamento">⏳ aguardando aprovação</span>`;
 }
 
 function progressoDe(entregue, metas) {
-  if (!metas) return { pct: 0, status: "sem-meta", rotuloStatus: "Sem meta definida" };
+  if (!metas) return { pct: 0, status: "sem-meta", rotuloStatus: "Sem meta" };
   let somaMeta = 0;
   let somaFeito = 0;
   let completo = true;
@@ -291,16 +294,16 @@ function progressoDe(entregue, metas) {
     if (feito > 0) iniciou = true;
     if (feito < meta) completo = false;
   }
-  if (somaMeta === 0) return { pct: 100, status: "completo", rotuloStatus: "Completo ✓" };
+  if (somaMeta === 0) return { pct: 100, status: "completo", rotuloStatus: "Meta completa ✓" };
   const pct = Math.round((somaFeito / somaMeta) * 100);
-  if (completo) return { pct: 100, status: "completo", rotuloStatus: "Completo ✓" };
-  if (!iniciou) return { pct: 0, status: "nao-iniciou", rotuloStatus: "Não iniciou" };
-  return { pct, status: "andamento", rotuloStatus: "Em andamento" };
+  if (completo) return { pct: 100, status: "completo", rotuloStatus: "Meta completa ✓" };
+  if (!iniciou) return { pct: 0, status: "nao-iniciou", rotuloStatus: "Não começou" };
+  return { pct, status: "andamento", rotuloStatus: "Farmando" };
 }
 
 function htmlProgresso(entregue, metas, pendente = { gasolina: 0, sulfur: 0, madeira: 0 }) {
   if (!metas) {
-    return `<p class="vazio">O Comando ainda não definiu as metas desta semana.<br>Você já pode registrar entregas — elas contam quando a meta sair.</p>` +
+    return `<p class="vazio">Meta da semana ainda não saiu. Registra assim mesmo — conta quando o Comando definir.</p>` +
       htmlEntregueSimples(entregue);
   }
   let html = "";
@@ -352,13 +355,13 @@ function mostrarTela(id) {
 function mensagemErroAuth(erro) {
   const m = (erro && erro.message) || "";
   const ml = m.toLowerCase();
-  if (m.includes("Invalid login credentials")) return "E-mail ou senha incorretos.";
+  if (m.includes("Invalid login credentials")) return "E-mail ou senha incorretos. Confere e tenta de novo — ou toca em \"Esqueci minha senha\".";
   if (m.includes("User already registered")) return "Esse e-mail já tem conta — sua conta provavelmente já foi criada numa tentativa anterior. Entre com a senha que você definiu.";
   if (m.includes("Password should be at least")) return "A senha precisa ter pelo menos 6 caracteres.";
-  if (ml.includes("unable to validate email") || ml.includes("invalid format") || ml.includes("valid email") || ml.includes("email address") && ml.includes("invalid")) return "Esse e-mail não é válido. Confira se digitou certo (ex.: nome@gmail.com).";
+  if (ml.includes("unable to validate email") || ml.includes("invalid format") || ml.includes("valid email") || ml.includes("email address") && ml.includes("invalid")) return "Esse e-mail não é válido. Confere se digitou certo (ex.: nome@gmail.com).";
   if (m.includes("Email not confirmed")) return "Confirme seu e-mail pelo link que enviamos e tente de novo.";
   if (ml.includes("rate limit") || ml.includes("over_email_send_rate_limit") || ml.includes("too many")) return "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.";
-  return "Algo deu errado. Tente de novo em instantes.";
+  return "Não deu certo agora. Confere a internet e tenta de novo.";
 }
 
 // ---------- validação de e-mail ----------
@@ -377,7 +380,7 @@ function analisarEmail(email) {
   if (!e) return { ok: false, mensagem: "Digite seu e-mail." };
   const formato = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   if (!formato.test(e)) {
-    return { ok: false, mensagem: "Esse e-mail não é válido. Confira se digitou certo (ex.: nome@gmail.com)." };
+    return { ok: false, mensagem: "Esse e-mail não é válido. Confere se digitou certo (ex.: nome@gmail.com)." };
   }
   const [usuario, dominio] = e.split("@");
   const sugestaoDominio = DOMINIOS_CORRIGIDOS[dominio];
@@ -423,7 +426,7 @@ async function validarEmail(email) {
   if (!analise.ok) return analise;
   const existe = await dominioDeEmailExiste(analise.dominio);
   if (!existe) {
-    return { ok: false, mensagem: `Esse e-mail não existe: o domínio ${analise.dominio} não foi encontrado. Confira se digitou o e-mail certo.` };
+    return { ok: false, mensagem: `Esse e-mail não existe: o domínio ${analise.dominio} não foi encontrado. Confere se digitou o e-mail certo.` };
   }
   return { ok: true, email: analise.email };
 }
@@ -534,7 +537,7 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
   el("ok-cadastro").textContent = "";
   const nome = el("cad-nome").value.trim();
   const senha = el("cad-senha").value;
-  if (!nome) { el("erro-cadastro").textContent = "Digite seu nome no clã."; return; }
+  if (!nome) { el("erro-cadastro").textContent = "Digita seu nome do jogo."; return; }
   const validacao = await validarEmail(el("cad-email").value);
   if (!validacao.ok) { mostrarErroEmail(el("erro-cadastro"), el("cad-email"), validacao); return; }
   const email = validacao.email;
@@ -670,7 +673,9 @@ async function carregarTudo() {
     el("texto-usuario").textContent = estado.perfil.display_name;
 
     const ehSeguidor = estado.perfil.tipo_acesso === "seguidor";
-    if (!estado.perfil.approved || (ehSeguidor && !estado.perfil.email_confirmado)) {
+    // Seguidor entra direto: só a confirmação de e-mail segura.
+    // Membro aguarda a aprovação do Comando.
+    if (ehSeguidor ? !estado.perfil.email_confirmado : !estado.perfil.approved) {
       el("pendente-nome").textContent = estado.perfil.display_name;
       el("pendente-nome-grupo").textContent = estado.perfil.display_name;
       el("pendente-titulo").textContent = ehSeguidor && !estado.perfil.email_confirmado
@@ -683,9 +688,9 @@ async function carregarTudo() {
         <li>⏳ ${ehSeguidor ? "Entrar e acompanhar o clã" : "Aprovação do Comando"}</li>`;
       el("pendente-texto").innerHTML = ehSeguidor
         ? (estado.perfil.convite_status === "invalido"
-          ? `Sua conta foi criada como <strong>seguidor</strong>, <strong>${escapar(estado.perfil.display_name)}</strong> — o código informado não foi reconhecido. Confirme seu e-mail para entrar e acompanhar o clã. Se você é membro, fale com o Comando para liberar seu acesso.`
+          ? `Conta criada como <strong>seguidor</strong>, <strong>${escapar(estado.perfil.display_name)}</strong> — o código não foi reconhecido. Confirma seu e-mail pra entrar. Se você é membro, fala com o Comando.`
           : `Sua conta de <strong>seguidor</strong> foi criada, <strong>${escapar(estado.perfil.display_name)}</strong>. Confirme seu e-mail para entrar e acompanhar o clã.`)
-        : `Sua conta de <strong>membro</strong> foi criada, <strong>${escapar(estado.perfil.display_name)}</strong>. Assim que o Comando aprovar seu acesso, você recebe sua patente e seu número oficial.`;
+        : `Conta de <strong>membro</strong> criada, <strong>${escapar(estado.perfil.display_name)}</strong>. Quando o Comando aprovar, você recebe patente e número oficial.`;
       mostrarTela("tela-pendente");
       iniciarAoVivo();
       return;
@@ -755,6 +760,7 @@ async function carregarTudo() {
     else { estado.ranking = ranking || []; esconderBannerDados(); }
     estado.metasAnteriores = await carregarMetasAnteriores(semana);
     estado.pendentesAntigas = await carregarPendentesAntigas(semana);
+    await carregarLideranca(semana);
 
     montarAbas(admin);
     renderizarComPreservacao(admin);
@@ -768,7 +774,7 @@ async function carregarTudo() {
     if (jaEstavaNoApp) window.scrollTo(0, rolagemAnterior);
   } catch (erro) {
     console.error(erro);
-    el("carregando").innerHTML = `Erro ao carregar. Verifique sua conexão.<br><button type="button" class="btn btn-mini btn-primario" id="btn-tentar-carregar">Tentar de novo</button>`;
+    el("carregando").innerHTML = `Não consegui carregar. Confere a internet e tenta de novo.<br><button type="button" class="btn btn-mini btn-primario" id="btn-tentar-carregar">Tentar de novo</button>`;
     el("btn-tentar-carregar")?.addEventListener("click", () => carregarTudo());
   }
 }
@@ -788,6 +794,7 @@ function montarAbas(admin) {
   ];
   const pendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
   if (admin || temPermissao("relatorios_ver")) abas.push({ id: "painel-resumo", rotulo: "Resumo do clã", icone: "💀", grupo: "Comando" });
+  if (ehLideranca()) abas.push({ id: "painel-lideranca", rotulo: "Liderança", icone: "🛡️", grupo: "Comando" });
   if (temPermissao("farm_aprovar_entregas")) abas.push({ id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas", icone: "✅", grupo: "Comando" });
   if (temPermissao("aprovacoes_membros")) abas.push({ id: "painel-aprovacoes", rotulo: "Aprovações", icone: "👥", grupo: "Comando" });
   if (temPermissao("farm_metas")) abas.push({ id: "painel-metas", rotulo: "Metas", icone: "🎯", grupo: "Comando" });
@@ -857,7 +864,7 @@ function mostrarPainel(id) {
 }
 
 // Bolinha no ☰ com o total de pendências do Comando
-// (entregas aguardando confirmação + cadastros aguardando aprovação).
+// (entregas aguardando aprovação + cadastros aguardando aprovação).
 function atualizarBadge(admin) {
   const badge = el("menu-badge");
   const entregasPendentes = temPermissao("farm_aprovar_entregas") ? estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length : 0;
@@ -866,7 +873,7 @@ function atualizarBadge(admin) {
   const total = entregasPendentes + cadastrosPendentes;
   badge.textContent = total > 99 ? "99+" : String(total);
   badge.classList.toggle("oculto", total === 0);
-  el("btn-menu").setAttribute("aria-label", total ? `Abrir menu (${total} pendência(s))` : "Abrir menu");
+  el("btn-menu").setAttribute("aria-label", total ? `Abrir menu (${total} ${total === 1 ? "pendência" : "pendências"})` : "Abrir menu");
   // Bolinha em cada aba do menu, pra saber onde está a novidade.
   const porAba = { "painel-aprovacoes": cadastrosPendentes, "painel-aprovar-entregas": entregasPendentes };
   document.querySelectorAll(".menu-item-badge").forEach(b => {
@@ -937,19 +944,19 @@ function oficialSemConta(lider) {
 function pendenciasComando() {
   const itens = [];
   const entregas = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
-  if (entregas) itens.push({ texto: `⏳ ${entregas} entrega(s) aguardando confirmação`, painel: "painel-aprovar-entregas" });
+  if (entregas) itens.push({ texto: `⏳ ${entregas} ${entregas === 1 ? "entrega" : "entregas"} aguardando aprovação`, painel: "painel-aprovar-entregas" });
   const cadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor").length;
-  if (cadastros) itens.push({ texto: `👥 ${cadastros} cadastro(s) aguardando aprovação`, painel: "painel-aprovacoes" });
-  if (!estado.metas) itens.push({ texto: "🎯 Meta desta semana ainda não definida", painel: "painel-metas" });
+  if (cadastros) itens.push({ texto: `👥 ${cadastros} ${cadastros === 1 ? "cadastro" : "cadastros"} aguardando aprovação`, painel: "painel-aprovacoes" });
+  if (!estado.metas) itens.push({ texto: "🎯 Meta da semana não definida", painel: "painel-metas" });
   const semId = estado.registros.filter(fichaIncompleta).length;
-  if (semId) itens.push({ texto: `🪪 ${semId} ficha(s) incompleta(s) (ID/idade/nível)`, painel: "painel-registro" });
+  if (semId) itens.push({ texto: `🪪 ${semId} ${semId === 1 ? "ficha incompleta" : "fichas incompletas"} (falta ID, idade ou nível)`, painel: "painel-registro" });
   const testes = estado.registros.filter(testeVencendo).length;
-  if (testes) itens.push({ texto: `🟨 ${testes} teste(s) vencendo ou vencido(s)`, painel: "painel-registro" });
+  if (testes) itens.push({ texto: `🟨 ${testes} ${testes === 1 ? "teste vencendo ou vencido" : "testes vencendo ou vencidos"}`, painel: "painel-registro" });
   const oficiais = estado.lideres.filter(oficialSemConta).length;
-  if (oficiais) itens.push({ texto: `👑 ${oficiais} oficial(is) do Comando sem conta de membro`, painel: "painel-lideres" });
+  if (oficiais) itens.push({ texto: `👑 ${oficiais} ${oficiais === 1 ? "oficial" : "oficiais"} do Comando sem conta de membro`, painel: "painel-lideres" });
   const seteDias = Date.now() - 7 * 86400000;
   const idsAlterados = estado.todosPerfis.filter(p => p.id_alterado_em && new Date(p.id_alterado_em).getTime() > seteDias).length;
-  if (idsAlterados) itens.push({ texto: `🔁 ${idsAlterados} ID(s) no Oxide alterado(s) esta semana`, painel: "painel-registro" });
+  if (idsAlterados) itens.push({ texto: `🔁 ${idsAlterados} ${idsAlterados === 1 ? "ID no Oxide alterado" : "IDs no Oxide alterados"} esta semana`, painel: "painel-registro" });
   return itens;
 }
 function renderizarPendenciasComando() {
@@ -963,6 +970,439 @@ function renderizarPendenciasComando() {
   caixa.innerHTML = `<h3 class="subtitulo-secao">Pendências do Comando</h3>
     ${itens.slice(0, 3).map(linha).join("")}
     ${itens.length > 3 ? `<div class="pendencias-extras oculto">${itens.slice(3).map(linha).join("")}</div><button type="button" class="btn btn-mini btn-secundario" data-ver-pendencias="1">Ver todas (${itens.length})</button>` : ""}`;
+}
+
+// ---------- Liderança (sugestões pra quem comanda) ----------
+// Regra do dono: a meta NUNCA muda sozinha. Esta aba só sugere —
+// quem define a meta é a liderança, revisando e salvando em Metas.
+
+function ehLideranca() {
+  // temPermissao já devolve true pro admin.
+  return temAlgumaPermissao(["farm_aprovar_entregas", "membros_gerenciar"]);
+}
+
+function agoraCla() {
+  const p = partesCla();
+  const utc = Date.UTC(p.ano, p.mes - 1, p.dia);
+  const partes = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Fortaleza", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(new Date());
+  const v = {};
+  for (const x of partes) v[x.type] = Number(x.value);
+  return { diaSemana: new Date(utc).getUTCDay(), hora: v.hour || 0, minuto: v.minute || 0 };
+}
+
+async function carregarLideranca(semana) {
+  estado.ritmoLideranca = null;
+  estado.metaSugerida = null;
+  estado.liderancaFonte = "";
+  if (!ehLideranca()) return;
+  try {
+    const { data, error } = await sb.rpc("ritmo_semana");
+    if (!error && Array.isArray(data)) {
+      estado.ritmoLideranca = data;
+      estado.liderancaFonte = "banco";
+    } else {
+      if (error) console.warn("ritmo_semana indisponível, calculando na tela:", error.message);
+      estado.ritmoLideranca = await calcularRitmoLocal(semana);
+      estado.liderancaFonte = "local";
+    }
+  } catch (erro) {
+    console.warn("ritmo_semana falhou, calculando na tela:", erro);
+    try { estado.ritmoLideranca = await calcularRitmoLocal(semana); estado.liderancaFonte = "local"; }
+    catch (e2) { console.error(e2); estado.ritmoLideranca = []; }
+  }
+  try {
+    const respostas = await Promise.all(RECURSOS.map(r => sb.rpc("meta_sugerida", { p_recurso: r.chave })));
+    const mapa = {};
+    let ok = true;
+    respostas.forEach((resp, i) => {
+      if (resp.error || !Array.isArray(resp.data) || !resp.data[0]) { ok = false; return; }
+      mapa[RECURSOS[i].chave] = resp.data[0];
+    });
+    estado.metaSugerida = ok ? mapa : await metaSugeridaLocal(semana);
+  } catch (erro) {
+    console.warn("meta_sugerida falhou, calculando na tela:", erro);
+    try { estado.metaSugerida = await metaSugeridaLocal(semana); } catch (e2) { console.error(e2); }
+  }
+}
+
+// Fallback: mesma regra da RPC ritmo_semana, calculada dos dados carregados.
+async function calcularRitmoLocal(semana) {
+  const marcados = new Set((estado.diasSemFarm || []).map(d => d.data));
+  const hoje = partesCla();
+  const utcHoje = Date.UTC(hoje.ano, hoje.mes - 1, hoje.dia);
+  const dowHoje = new Date(utcHoje).getUTCDay();
+  const domUtc = utcHoje - dowHoje * 86400000;
+  let total = 0, decorridos = 0, restantes = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(domUtc + i * 86400000);
+    const iso = civilISO(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    if (marcados.has(iso)) continue;
+    total++;
+    if (i < dowHoje) decorridos++; else restantes++;
+  }
+  const ag = agoraCla();
+  const fracaoHoje = (restantes > 0 && !diaSemFarmHoje()) ? (ag.hora * 60 + ag.minuto) / 1440 : 0;
+  const decorridoEquiv = decorridos + fracaoHoje;
+  const restanteEquiv = Math.max(restantes - fracaoHoje, 0);
+  const eventoHoje = Boolean(diaSemFarmHoje());
+  const metas = estado.metas || { gasolina: 0, sulfur: 0, madeira: 0 };
+
+  // Histórico de 4 semanas (capacidade provada), igual à RPC.
+  let diasHist = 0;
+  for (let i = 1; i <= 28; i++) {
+    const d = new Date(domUtc - i * 86400000);
+    if (!marcados.has(civilISO(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()))) diasHist++;
+  }
+  diasHist = Math.max(diasHist, 1);
+  const hist = new Map();
+  try {
+    const { data } = await sb.from("deliveries").select("*")
+      .eq("status", "aprovada")
+      .gte("created_at", instanteCla(domingoCivil(hoje), -28))
+      .lt("created_at", semana.inicioISO);
+    for (const e of data || []) {
+      if (!hist.has(e.user_id)) hist.set(e.user_id, { gasolina: 0, sulfur: 0, madeira: 0 });
+      const h = hist.get(e.user_id);
+      h.gasolina += e.gasolina || 0; h.sulfur += e.sulfur || 0; h.madeira += e.madeira || 0;
+    }
+  } catch (erro) { console.warn("histórico indisponível no fallback:", erro); }
+
+  const membros = (estado.todosPerfis || []).filter(p =>
+    p.approved && p.role !== "admin" && (p.tipo_acesso || "membro") === "membro");
+  const hojeISO = dataISO(new Date());
+
+  return membros.map(p => {
+    const minhas = (estado.todasEntregas || []).filter(e => e.user_id === p.id);
+    const h = hist.get(p.id) || { gasolina: 0, sulfur: 0, madeira: 0 };
+    const recursos = {};
+    for (const r of RECURSOS) {
+      const meta = metas[r.chave] || 0;
+      const aprovado = minhas.filter(e => statusEntrega(e) === "aprovada").reduce((s, e) => s + (e[r.chave] || 0), 0);
+      const pendente = minhas.filter(e => statusEntrega(e) === "pendente").reduce((s, e) => s + (e[r.chave] || 0), 0);
+      const histRitmo = h[r.chave] / diasHist;
+      const ritmoSemana = decorridoEquiv >= 0.25 ? aprovado / decorridoEquiv : 0;
+      const ritmoBase = histRitmo > 0 && decorridoEquiv >= 1 ? 0.5 * ritmoSemana + 0.5 * histRitmo
+        : histRitmo > 0 ? histRitmo : ritmoSemana;
+      const projecao = Math.round(aprovado + ritmoBase * restanteEquiv);
+      const falta = meta > 0 ? Math.max(meta - aprovado, 0) : null;
+      const faltaCp = meta > 0 ? Math.max(meta - aprovado - pendente, 0) : null;
+      const ritmoNec = meta > 0 && restantes > 0 ? Math.ceil(falta / restantes) : null;
+      let risco;
+      if (meta === 0) risco = "sem_meta";
+      else if (aprovado >= meta) risco = "verde";
+      else if (faltaCp === 0) risco = "aguardando_comando";
+      else if (restantes === 0) risco = "vermelho";
+      else if (decorridoEquiv < 1 && histRitmo === 0) risco = "observando";
+      else if (projecao >= meta * 0.98) risco = "verde";
+      else if (projecao >= meta * 0.75 || (ritmoNec !== null && ritmoNec <= Math.max(histRitmo, ritmoSemana) * 1.6)) risco = "amarelo";
+      else risco = "vermelho";
+      recursos[r.chave] = {
+        meta, aprovado, pendente, falta, falta_com_pendente: faltaCp,
+        ritmo_necessario: ritmoNec, projecao, vai_bater: meta > 0 ? projecao >= meta : null, risco
+      };
+    }
+    const riscos = RECURSOS.map(r => recursos[r.chave].risco);
+    const riscoGeral = riscos.includes("vermelho") ? "vermelho"
+      : riscos.includes("amarelo") ? "amarelo"
+      : riscos.includes("observando") ? "observando"
+      : riscos.includes("aguardando_comando") ? "aguardando_comando"
+      : riscos.includes("verde") ? "verde" : "sem_meta";
+    const entregouHoje = minhas.some(e => ["aprovada", "pendente"].includes(statusEntrega(e)) && dataISO(new Date(e.created_at)) === hojeISO);
+    const pendentes = minhas.filter(e => statusEntrega(e) === "pendente");
+    const maisAntiga = pendentes.length ? Math.min(...pendentes.map(e => new Date(e.created_at).getTime())) : null;
+    const diasAtivos = new Set(minhas.filter(e => statusEntrega(e) === "aprovada").map(e => dataISO(new Date(e.created_at)))).size;
+    const semMeta = RECURSOS.every(r => (metas[r.chave] || 0) === 0);
+    const metaCompleta = !semMeta && RECURSOS.every(r => (metas[r.chave] || 0) === 0 || recursos[r.chave].aprovado >= metas[r.chave]);
+    let acao, motivo;
+    if (semMeta) { acao = "sem_meta"; motivo = "Meta da semana ainda não definida."; }
+    else if (metaCompleta) { acao = "meta_completa"; motivo = "Meta completa. Reconhecer no grupo."; }
+    else if (riscos.includes("aguardando_comando") && !riscos.includes("amarelo") && !riscos.includes("vermelho")) { acao = "aprovar_pendente"; motivo = "O membro já entregou o que falta — aprovar a pendente, não cobrar o membro."; }
+    else if (eventoHoje) { acao = "nenhuma"; motivo = "Dia de evento: farm não obrigatório, não cobrar."; }
+    else if (entregouHoje && restantes > 1) { acao = "nenhuma"; motivo = "Já entregou hoje: deixar o dia correr."; }
+    else if (riscoGeral === "vermelho" || riscoGeral === "amarelo") {
+      acao = "cobrar_membro";
+      motivo = riscoGeral === "vermelho"
+        ? (restantes <= 1 ? "Fechamento: projeção abaixo da meta e a semana acaba." : "Projeção abaixo de 75% da meta ou ritmo necessário acima da capacidade.")
+        : "No limite: um empurrão leve resolve.";
+    }
+    else if (riscoGeral === "observando") { acao = "observando"; motivo = "Sem base ainda (início de semana ou membro novo)."; }
+    else { acao = "nenhuma"; motivo = "Em ritmo. Nada a fazer."; }
+    return {
+      user_id: p.id, display_name: p.display_name, codigo: p.codigo, numero_membro: p.numero_membro,
+      semana_inicio: semana.inicioData, dias_farm_total: total, dias_decorridos: decorridos,
+      dias_restantes: restantes, evento_hoje: eventoHoje, recursos,
+      dias_ativos: diasAtivos, constancia: decorridos > 0 ? Math.round((diasAtivos / decorridos) * 100) / 100 : null,
+      pendente_mais_antigo_horas: maisAntiga ? Math.round(((Date.now() - maisAntiga) / 3600000) * 10) / 10 : null,
+      entregou_hoje: entregouHoje, risco_geral: riscoGeral, acao_sugerida: acao, motivo_acao: motivo
+    };
+  }).sort((a, b) => (a.numero_membro ?? 999) - (b.numero_membro ?? 999));
+}
+
+// Fallback da meta sugerida: mesma calibração da RPC, sem mudar nada sozinha.
+async function metaSugeridaLocal(semana) {
+  const mapa = {};
+  const metas = estado.metas || { gasolina: 0, sulfur: 0, madeira: 0 };
+  let entregasHist = [];
+  let metasSemanas = [];
+  try {
+    const [r1, r2] = await Promise.all([
+      sb.from("deliveries").select("*").eq("status", "aprovada")
+        .gte("created_at", instanteCla(domingoCivil(partesCla()), -28)).lt("created_at", semana.inicioISO),
+      sb.from("weekly_goals").select("*").lt("week_start", semana.inicioData).order("week_start", { ascending: false }).limit(4)
+    ]);
+    entregasHist = r1.data || [];
+    metasSemanas = r2.data || [];
+  } catch (erro) { console.warn("meta sugerida local sem histórico:", erro); }
+  const membrosIds = new Set((estado.todosPerfis || []).filter(p => p.approved && p.role !== "admin" && (p.tipo_acesso || "membro") === "membro").map(p => p.id));
+  const semanaDe = (iso) => rotuloSemanaDe(iso);
+  for (const r of RECURSOS) {
+    const metaAtual = metas[r.chave] || 0;
+    const totais = new Map();
+    for (const e of entregasHist) {
+      if (!membrosIds.has(e.user_id)) continue;
+      const chave = `${e.user_id}|${semanaDe(e.created_at)}`;
+      totais.set(chave, (totais.get(chave) || 0) + (e[r.chave] || 0));
+    }
+    const valores = [...totais.values()].sort((a, b) => a - b);
+    const mediana = valores.length
+      ? (valores.length % 2 ? valores[(valores.length - 1) / 2] : (valores[valores.length / 2 - 1] + valores[valores.length / 2]) / 2)
+      : null;
+    const metaSemanaPassada = metasSemanas[0]?.[r.chave] || 0;
+    let taxa = null;
+    if (metasSemanas[0] && metaSemanaPassada > 0) {
+      const rotuloPassada = semanaDe(`${metasSemanas[0].week_start}T12:00:00`);
+      const daSemana = [...totais.entries()].filter(([k]) => k.endsWith(`|${rotuloPassada}`)).map(([, v]) => v);
+      if (daSemana.length) taxa = daSemana.filter(v => v >= metaSemanaPassada).length / daSemana.length;
+    }
+    let sugerida, motivo;
+    if (metaAtual === 0) { sugerida = Math.round(mediana || 0); motivo = "Sem meta atual: sugerida = mediana das últimas 4 semanas."; }
+    else if (taxa !== null && taxa >= 0.8 && (mediana || 0) > metaAtual * 1.2) { sugerida = Math.round(metaAtual * 1.1); motivo = "Quase todos bateram com folga: sobe 10%."; }
+    else if (taxa !== null && taxa < 0.34) { sugerida = Math.round(metaAtual * 0.9); motivo = "Menos de 1/3 bateu: desce 10% pra não desanimar."; }
+    else { sugerida = metaAtual; motivo = "Meta calibrada: mantém."; }
+    mapa[r.chave] = { recurso: r.chave, meta_atual: metaAtual, mediana_4sem: mediana, taxa_bateram: taxa, meta_sugerida: sugerida, motivo };
+  }
+  return mapa;
+}
+
+const ROTULOS_RISCO = {
+  verde: ["🟢", "No ritmo", "status-completo"],
+  amarelo: ["🟡", "Atenção", "status-pendente"],
+  vermelho: ["🔴", "Risco", "status-rejeitada"],
+  aguardando_comando: ["⏳", "Aguardando Comando", "status-pendente"],
+  observando: ["👀", "Observando", "status-sem-meta"],
+  sem_meta: ["—", "Sem meta", "status-sem-meta"]
+};
+function seloRisco(risco) {
+  const [emoji, rotulo, classe] = ROTULOS_RISCO[risco] || ROTULOS_RISCO.sem_meta;
+  return `<span class="status ${classe}">${emoji} ${rotulo}</span>`;
+}
+function piorRecurso(linha) {
+  const ordem = { vermelho: 5, amarelo: 4, aguardando_comando: 3, observando: 2, verde: 1, sem_meta: 0 };
+  return RECURSOS
+    .filter(r => (linha.recursos?.[r.chave]?.meta || 0) > 0)
+    .sort((a, b) => (ordem[linha.recursos[b.chave].risco] || 0) - (ordem[linha.recursos[a.chave].risco] || 0)
+      || (linha.recursos[b.chave].falta || 0) - (linha.recursos[a.chave].falta || 0))[0] || null;
+}
+
+// Janelas de cobrança (Fortaleza): qua 19h leve, sex 19h firme, sáb 10h fechamento, sáb 18h última chance.
+function janelaCobranca() {
+  const a = agoraCla();
+  const h = a.hora + a.minuto / 60;
+  if (diaSemFarmHoje()) return { ativa: false, evento: true, proxima: proximaJanela(a) };
+  if (a.diaSemana === 3 && h >= 19) return { ativa: true, tipo: "leve", rotulo: "quarta 19h" };
+  if (a.diaSemana === 5 && h >= 19) return { ativa: true, tipo: "firme", rotulo: "sexta 19h" };
+  if (a.diaSemana === 6 && h >= 18) return { ativa: true, tipo: "ultima", rotulo: "sábado 18h" };
+  if (a.diaSemana === 6 && h >= 10) return { ativa: true, tipo: "fechamento", rotulo: "sábado 10h" };
+  return { ativa: false, proxima: proximaJanela(a) };
+}
+function proximaJanela(a) {
+  const h = a.hora + a.minuto / 60;
+  if (a.diaSemana < 3 || (a.diaSemana === 3 && h < 19)) return "quarta 19h";
+  if (a.diaSemana === 4 || (a.diaSemana === 5 && h < 19)) return "sexta 19h";
+  if (a.diaSemana === 6 && h < 10) return "sábado 10h";
+  if (a.diaSemana === 6 && h < 18) return "sábado 18h";
+  return "quarta 19h";
+}
+
+function textoCobrancaLideranca(linha, tipo) {
+  const r = piorRecurso(linha);
+  const d = r ? linha.recursos[r.chave] : null;
+  const nome = linha.display_name;
+  const falta = d?.falta ?? 0;
+  const meta = d?.meta ?? 0;
+  const recurso = r ? `${r.emoji} ${r.rotulo}` : "";
+  if (tipo === "leve") {
+    return `💀 Farm da semana — meta ${meta} de ${recurso}\n${nome}, faltam ${falta} pra você fechar. Sem pressa, mas não deixa pro sábado.${d?.ritmo_necessario ? `\nNo ritmo de ${d.ritmo_necessario}/dia fecha tranquilo.` : ""}\nRegistra as entregas no site: https://deadfarm.vercel.app`;
+  }
+  if (tipo === "firme") {
+    return `⚠️ ${nome}, seu farm está parado: faltam ${falta} de ${meta} de ${recurso}.\nA semana fecha sábado. Quem não entrega, fica pra trás no ranking e no clã.\nRegistra no site: https://deadfarm.vercel.app`;
+  }
+  if (tipo === "ultima") {
+    return `⏰ ${nome}, faltam ${falta} de ${recurso} e a semana fecha hoje. Entrega agora ou a semana fecha devendo.\nRegistra no site: https://deadfarm.vercel.app`;
+  }
+  return `💀 FECHAMENTO DA SEMANA — DEAD FARM\nMeta: ${meta} de ${recurso} · Semana fecha HOJE (sábado).\n${nome}, faltam ${falta}. Última chance: entrega, registra no site e avisa o Comando.\nSemana que vem começa domingo, do zero.\nhttps://deadfarm.vercel.app`;
+}
+
+function textoFechamentoSabado() {
+  const linhas = estado.ritmoLideranca || [];
+  const metas = estado.metas || {};
+  const partes = [`💀 FECHAMENTO DA SEMANA — DEAD FARM`];
+  const metasTxt = RECURSOS.filter(r => (metas[r.chave] || 0) > 0).map(r => `${r.emoji} ${metas[r.chave]}`).join(" · ");
+  if (metasTxt) partes.push(`Meta: ${metasTxt} · Semana fecha HOJE (sábado).`);
+  const bateram = linhas.filter(l => l.acao_sugerida === "meta_completa");
+  const devendo = linhas.filter(l => ["vermelho", "amarelo"].includes(l.risco_geral));
+  if (bateram.length) partes.push(`✅ Fecharam a meta: ${bateram.map(l => l.display_name).join(", ")}`);
+  for (const l of devendo) {
+    const r = piorRecurso(l);
+    if (r) partes.push(`${l.display_name}, faltam ${l.recursos[r.chave].falta} de ${r.emoji} ${r.rotulo}. Última chance: entrega, registra no site e avisa o Comando.`);
+  }
+  const aguardando = linhas.filter(l => l.risco_geral === "aguardando_comando");
+  if (aguardando.length) partes.push(`⏳ Já entregaram e aguardam aprovação: ${aguardando.map(l => l.display_name).join(", ")}`);
+  partes.push("Semana que vem começa domingo, do zero.", "https://deadfarm.vercel.app");
+  return partes.join("\n");
+}
+
+function renderizarLideranca() {
+  const caixaRitmo = el("lideranca-ritmo");
+  if (!caixaRitmo) return;
+  if (!ehLideranca()) {
+    el("lideranca-ritmo").innerHTML = "";
+    el("lideranca-empurrao").innerHTML = "";
+    el("lideranca-meta").innerHTML = "";
+    el("lideranca-sugestoes").innerHTML = "";
+    return;
+  }
+  const linhas = estado.ritmoLideranca || [];
+  const janela = janelaCobranca();
+
+  // 1) Ritmo da semana
+  if (!estado.metas) {
+    caixaRitmo.innerHTML = `<p class="vazio">Meta da semana ainda não definida — sem meta, não tem ritmo pra medir.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>`;
+  } else if (!linhas.length) {
+    caixaRitmo.innerHTML = `<p class="vazio">Nenhum membro ativo pra medir ainda.</p>`;
+  } else {
+    caixaRitmo.innerHTML = `
+      <p class="dica">Semana ${escapar(semanaAtual().texto)} · ${linhas[0].dias_restantes} ${linhas[0].dias_restantes === 1 ? "dia" : "dias"} de farm restantes${linhas[0].evento_hoje ? " · hoje é dia de evento 🎉" : ""}</p>
+      ${linhas.map(l => `
+        <div class="lideranca-membro">
+          <div class="lideranca-membro-topo">
+            <span class="quem">${escapar(l.display_name)}${l.codigo ? ` <span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : l.numero_membro ? ` <span class="codigo-badge">D-${String(l.numero_membro).padStart(3, "0")}</span>` : ""}</span>
+            ${seloRisco(l.risco_geral)}
+          </div>
+          ${RECURSOS.filter(r => (l.recursos?.[r.chave]?.meta || 0) > 0).map(r => {
+            const d = l.recursos[r.chave];
+            return `<p class="lideranca-recurso">${r.emoji} ${r.rotulo}: <strong>${d.aprovado}/${d.meta}</strong>${d.pendente ? ` · ⏳ ${d.pendente} pendente` : ""}${d.falta ? ` · falta <strong>${d.falta}</strong>` : " · ✅ fechou"}${d.ritmo_necessario && d.falta ? ` · ritmo ${d.ritmo_necessario}/dia` : ""} · projeção ~${d.projecao} ${seloRisco(d.risco)}</p>`;
+          }).join("")}
+          <p class="quando">${l.dias_ativos} ${l.dias_ativos === 1 ? "dia ativo" : "dias ativos"}${l.entregou_hoje ? " · entregou hoje ✓" : ""}${l.pendente_mais_antigo_horas ? ` · pendente há ${l.pendente_mais_antigo_horas}h` : ""}</p>
+        </div>`).join("")}`;
+  }
+
+  // 2) Quem precisa de empurrão
+  const caixaEmpurrao = el("lideranca-empurrao");
+  const itensEmpurrao = [];
+  for (const l of linhas) {
+    if (l.acao_sugerida === "aprovar_pendente" || l.risco_geral === "aguardando_comando") {
+      itensEmpurrao.push(`
+        <div class="lideranca-membro">
+          <div class="lideranca-membro-topo"><span class="quem">⏳ ${escapar(l.display_name)}</span>${seloRisco("aguardando_comando")}</div>
+          <p class="dica">Já entregou o que falta — aprova as entregas de ${escapar(l.display_name)}, não cobra o membro.</p>
+          <div class="acoes"><button type="button" class="btn btn-mini btn-aprovar" data-ir-painel="painel-aprovar-entregas">Aprovar entregas</button></div>
+        </div>`);
+      continue;
+    }
+    if (l.acao_sugerida === "meta_completa") {
+      const r = piorRecurso(l);
+      itensEmpurrao.push(`
+        <div class="lideranca-membro">
+          <div class="lideranca-membro-topo"><span class="quem">✅ ${escapar(l.display_name)}</span>${seloRisco("verde")}</div>
+          <p class="dica">Fechou a meta da semana. Reconhecer também é liderança.</p>
+          <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-copiar-reconhecimento="${l.user_id}">Copiar reconhecimento</button></div>
+        </div>`);
+      continue;
+    }
+    if (!["amarelo", "vermelho"].includes(l.risco_geral)) continue;
+    const r = piorRecurso(l);
+    const d = r ? l.recursos[r.chave] : null;
+    let acaoHtml;
+    if (janela.evento) {
+      acaoHtml = `<p class="dica">🎉 Hoje é dia de evento — farm não obrigatório. Sem cobrança.</p>`;
+    } else if (l.entregou_hoje && (l.dias_restantes ?? 0) > 1) {
+      acaoHtml = `<p class="dica">Já entregou hoje — deixa o dia correr. Sem cobrança.</p>`;
+    } else if (!janela.ativa) {
+      acaoHtml = `<p class="dica">Fora da janela de cobrança — próximo momento: <strong>${janela.proxima}</strong>.</p>`;
+    } else if (janela.tipo === "ultima" && l.risco_geral !== "vermelho") {
+      acaoHtml = `<p class="dica">Janela de última chance (sábado 18h) é só pra risco 🔴.</p>`;
+    } else {
+      acaoHtml = `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-copiar-cobranca-lideranca="${l.user_id}">Copiar cobrança (${janela.rotulo})</button></div>`;
+    }
+    itensEmpurrao.push(`
+      <div class="lideranca-membro">
+        <div class="lideranca-membro-topo"><span class="quem">${escapar(l.display_name)}</span>${seloRisco(l.risco_geral)}</div>
+        <p class="dica">${d ? `Faltam <strong>${d.falta}</strong> de ${r.emoji} ${r.rotulo} (projeção ~${d.projecao} de ${d.meta}).` : ""} ${escapar(l.motivo_acao || "")}</p>
+        ${acaoHtml}
+      </div>`);
+  }
+  caixaEmpurrao.innerHTML = itensEmpurrao.length
+    ? itensEmpurrao.join("")
+    : `<p class="vazio">Ninguém precisando de empurrão agora. 💀</p>`;
+
+  // 3) Meta sugerida — próxima semana (sugestão; quem define é a liderança)
+  const caixaMeta = el("lideranca-meta");
+  const sug = estado.metaSugerida;
+  if (!sug) {
+    caixaMeta.innerHTML = `<p class="vazio">Não consegui calcular a sugestão agora. Confere a internet e recarrega.</p>
+      <p class="dica"><strong>Sugestão automática. Quem define a meta é a liderança.</strong></p>`;
+  } else {
+    const proxDomingo = new Date(Date.UTC(partesCla().ano, partesCla().mes - 1, partesCla().dia + (7 - agoraCla().diaSemana)));
+    const proxTxt = `${String(proxDomingo.getUTCDate()).padStart(2, "0")}/${String(proxDomingo.getUTCMonth() + 1).padStart(2, "0")}`;
+    caixaMeta.innerHTML = `
+      ${RECURSOS.map(r => {
+        const s = sug[r.chave];
+        if (!s) return "";
+        return `<p class="lideranca-recurso">${r.emoji} ${r.rotulo}: atual <strong>${s.meta_atual}</strong> → sugerida <strong>${s.meta_sugerida}</strong><br><span class="quando">${escapar(s.motivo || "")}</span></p>`;
+      }).join("")}
+      <p class="dica"><strong>Sugestão automática. Quem define a meta é a liderança.</strong> O botão só pré-preenche o formulário de Metas — nada é salvo sem você conferir e salvar.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-usar-meta-sugerida="1">Usar como base em Metas (semana de ${proxTxt})</button></div>`;
+  }
+
+  // 4) Outras sugestões
+  const caixaSug = el("lideranca-sugestoes");
+  const cartoes = [];
+  if (!estado.metas) {
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">🎯 <strong>Meta da semana não definida.</strong> Define em Metas pra o ritmo aparecer.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div></div>`);
+  }
+  const fichasPendentes = (estado.registros || []).filter(r =>
+    ["ativo", "aprovado", "em_teste"].includes(r.status)
+    && (fichaIncompleta(r) || (r.nome || "").trim() === "A identificar" || !(r.id_oxide || "").trim()));
+  if (fichasPendentes.length) {
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">🪪 <strong>${fichasPendentes.length} ${fichasPendentes.length === 1 ? "ficha" : "fichas"} pra completar</strong> (sem ID, nome ou nível): ${fichasPendentes.slice(0, 6).map(r => escapar(r.codigo || `D-${String(r.numero).padStart(3, "0")}`)).join(", ")}${fichasPendentes.length > 6 ? "…" : ""}</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-registro">Completar fichas</button></div></div>`);
+  }
+  const oficiaisSemLogin = (estado.lideres || []).filter(oficialSemConta);
+  for (const lider of oficiaisSemLogin) {
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">👑 <strong>${escapar(lider.nome)}</strong> é oficial mas ainda não tem conta de membro no site.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-copiar-convite="${lider.id}">Copiar convite</button></div></div>`);
+  }
+  const membrosSemId = (estado.todosPerfis || []).filter(p =>
+    p.approved && p.role !== "admin" && (p.tipo_acesso || "membro") === "membro" && !(p.id_oxide || "").trim());
+  for (const p of membrosSemId) {
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">🪪 <strong>${escapar(p.display_name)}</strong> ainda não salvou o ID no Oxide — sem ele a carteirinha não aparece.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-copiar-lembrete-id="${p.id}">Copiar lembrete do ID</button></div></div>`);
+  }
+  const antigas = estado.pendentesAntigas || [];
+  if (antigas.length) {
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">⏳ <strong>${antigas.length} ${antigas.length === 1 ? "entrega pendente" : "entregas pendentes"} de semanas anteriores</strong> aguardando decisão.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-aprovar" data-ir-painel="painel-aprovar-entregas">Decidir agora</button></div></div>`);
+  }
+  if (agoraCla().diaSemana === 6 && estado.metas) {
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">💀 <strong>Hoje é sábado — fechamento da semana.</strong> Gera o texto com os números reais e cola no grupo.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-copiar-fechamento="1">Copiar fechamento</button></div></div>`);
+  }
+  caixaSug.innerHTML = cartoes.length ? cartoes.join("") : `<p class="vazio">Nada pendente. O clã tá em dia. 💀</p>`;
 }
 
 function renderizarTudo(admin) {
@@ -983,7 +1423,7 @@ function renderizarTudo(admin) {
   // Lembra o último Comando escolhido, mesmo se a página recarregar.
   const liderSelecionado = seletorLider.value || estado.minhasEntregas[0]?.lider || lerGuardado("claDeadComando") || "";
   seletorLider.innerHTML = estado.lideres.length
-    ? `<option value="">Selecione o Comando…</option>` +
+    ? `<option value="">Escolhe o Comando…</option>` +
       estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
     : `<option value="">Nenhum Comando cadastrado ainda</option>`;
   if (liderSelecionado) seletorLider.value = liderSelecionado;
@@ -996,12 +1436,12 @@ function renderizarTudo(admin) {
   const diasFarm = diasFarmRestantes();
   const linhaRitmo = estado.metas && faltaGasolina > 0
     ? (diasFarm > 0
-      ? `<p class="dica">📅 Ritmo: ⛽ ${Math.ceil(faltaGasolina / diasFarm)} de Gasolina por dia de farm · ${diasFarm} dia(s) de farm restantes (dias de evento não contam)</p>`
+      ? `<p class="dica">📅 Ritmo: ⛽ ${Math.ceil(faltaGasolina / diasFarm)}/dia · ${diasFarm === 1 ? "resta 1 dia" : `restam ${diasFarm} dias`} de farm</p>`
       : `<p class="dica">📅 Não restam dias de farm nesta semana (dias de evento não contam).</p>`)
     : "";
   el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas, meuPendente) +
     (temPendente
-      ? `<p class="dica">⏳ Aguardando confirmação do Comando: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
+      ? `<p class="dica">⏳ Aguardando aprovação do Comando: ⛽ ${meuPendente.gasolina} · 🧪 ${meuPendente.sulfur} · 🪵 ${meuPendente.madeira} (ainda não conta pra meta)</p>`
       : "") + linhaRitmo;
 
   // Resumo rápido no topo do Registrar + dica de ID faltando
@@ -1017,7 +1457,7 @@ function renderizarTudo(admin) {
   const dicaId = el("dica-id-faltando");
   if (dicaId) {
     const faltaId = !admin && estado.perfil?.tipo_acesso !== "seguidor" && !(estado.perfil?.id_oxide || "").trim();
-    dicaId.innerHTML = faltaId ? `🪪 Falta seu ID no Oxide pra ver sua carteirinha. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registro">Completar</button>` : "";
+    dicaId.innerHTML = faltaId ? `🪪 Falta seu ID no Oxide pra ver sua carteirinha. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registro">Salvar meu ID</button>` : "";
     dicaId.classList.toggle("oculto", !faltaId);
   }
   atualizarConfirmacaoEntrega();
@@ -1033,7 +1473,7 @@ function renderizarTudo(admin) {
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
             ${statusEntrega(e) === "aprovada"
-              ? `<span class="quando">confirmada — peça correção ao Comando</span>`
+              ? `<span class="quando">Confirmada — peça correção ao Comando</span>`
               : `<button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>`}
           </div>
         </li>`).join("")}</ul>`
@@ -1081,6 +1521,7 @@ function renderizarTudo(admin) {
   }
 
   renderizarPendenciasComando();
+  renderizarLideranca();
   el("resumo-cla").innerHTML = `
     <div class="resumo-numeros">
       ${RECURSOS.map(r => `
@@ -1091,9 +1532,9 @@ function renderizarTudo(admin) {
     </div>
     <p class="resumo-membros">
       <strong>${completos}</strong> de <strong>${membrosFarm.length}</strong> membros completaram a meta da semana.
-      <br>👀 <strong>${seguidores.length}</strong> seguidor(es) acompanhando o clã.
-      ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> entrega(s) aguardando sua confirmação (aba Aprovar entregas).` : ""}
-      ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> cadastro(s) aguardando aprovação.` : ""}
+      <br>👀 <strong>${seguidores.length}</strong> ${seguidores.length === 1 ? "seguidor" : "seguidores"} acompanhando o clã.
+      ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> ${entregasPendentes.length === 1 ? "entrega" : "entregas"} aguardando sua aprovação (aba Aprovar entregas).` : ""}
+      ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> ${pendentes.length === 1 ? "cadastro" : "cadastros"} aguardando aprovação.` : ""}
       ${estado.metas ? "" : `<br>⚠️ As metas desta semana ainda não foram definidas. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta da semana passada</button>` : ""}`}
     </p>
     ${porLider.size ? `
@@ -1104,7 +1545,7 @@ function renderizarTudo(admin) {
         <span class="valores">⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}</span></div></li>`;
     }).join("")}</ul>` : ""}`;
 
-  // Entregas aguardando confirmação
+  // Entregas aguardando aprovação
   const nomePorIdPend = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
   el("lista-entregas-pendentes").innerHTML = entregasPendentes.length
     ? `<ul class="lista">${entregasPendentes.map(e => `
@@ -1116,12 +1557,12 @@ function renderizarTudo(admin) {
           </div>
           <div class="acoes">
             ${e.user_id === estado.usuario.id && !admin
-              ? `<button type="button" class="btn btn-mini btn-secundario" disabled title="Você não decide a própria entrega">aguardando outro Comando</button>`
+              ? `<button type="button" class="btn btn-mini btn-secundario" disabled title="Você não decide a própria entrega">Aguardando outro Comando</button>`
               : `<button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
             <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>`}
           </div>
         </li>`).join("")}</ul>`
-    : `<p class="vazio">Nenhuma entrega aguardando confirmação. 🎉</p>`;
+    : `<p class="vazio">Nenhuma entrega aguardando aprovação. 🎉</p>`;
 
   const antigas = estado.pendentesAntigas || [];
   el("bloco-entregas-antigas")?.classList.toggle("oculto", !antigas.length);
@@ -1135,7 +1576,7 @@ function renderizarTudo(admin) {
           </div>
           <div class="acoes">
             ${e.user_id === estado.usuario.id && !admin
-              ? `<button type="button" class="btn btn-mini btn-secundario" disabled>aguardando outro Comando</button>`
+              ? `<button type="button" class="btn btn-mini btn-secundario" disabled>Aguardando outro Comando</button>`
               : `<button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
             <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>`}
           </div>
@@ -1217,7 +1658,7 @@ function renderizarTudo(admin) {
         </li>`; }).join("")}</ul>`
     : `<p class="vazio">Nenhum cadastro aguardando. 🎉</p>`)
     + (aguardandoEmail
-      ? `<p class="quando">📧 ${aguardandoEmail} cadastro(s) ainda não confirmaram o e-mail — aparecem aqui depois da confirmação.</p>`
+      ? `<p class="quando">📧 ${aguardandoEmail} ${aguardandoEmail === 1 ? "cadastro ainda não confirmou" : "cadastros ainda não confirmaram"} o e-mail — aparecem aqui depois da confirmação.</p>`
       : "");
 
   el("lista-aprovados").innerHTML = aprovados.length
@@ -1229,7 +1670,7 @@ function renderizarTudo(admin) {
           </div>
           <div class="acoes">
             ${p.role === "admin" ? `<span class="status status-completo">COMANDO</span>` : temPermissao("membros_patentes") ? (p.id === estado.usuario.id
-              ? `<span class="quando" title="Você não altera a própria patente">${seloPatente(p)} (você não altera a própria patente)</span>`
+              ? `<span class="quando" title="Sua patente é gerenciada por outro Comando">${seloPatente(p)} (você não altera a própria patente)</span>`
               : `<select class="seletor-cargo" data-patente-membro="${p.id}" aria-label="Patente de ${escapar(p.display_name)}">
               ${opcoesPatentes(p.patente_id || "")}
             </select>`) : seloPatente(p)}
@@ -1260,7 +1701,7 @@ function renderizarTudo(admin) {
         <li>
           <div>
             <span class="quem">🔑 ${escapar(c.codigo)}</span> <span class="status ${c.ativo ? "status-completo" : "status-rejeitada"}">${c.ativo ? "Ativo" : "Desativado"}</span><br>
-            <span class="quando">${escapar(c.descricao || "")} · ${c.usos} uso(s)${c.usos_max ? ` de ${c.usos_max}` : ""}${c.expira_em ? ` · expira em ${formatarDataHora(c.expira_em)}` : ""}</span>
+            <span class="quando">${escapar(c.descricao || "")} · ${c.usos} ${c.usos === 1 ? "uso" : "usos"}${c.usos_max ? ` de ${c.usos_max}` : ""}${c.expira_em ? ` · expira em ${formatarDataHora(c.expira_em)}` : ""}</span>
           </div>
           <div class="acoes">
             <button type="button" class="btn btn-mini btn-secundario" data-copiar-codigo="${escapar(c.codigo)}">Copiar</button>
@@ -1355,7 +1796,7 @@ function prazoTeste(r) {
   if (dias > 1) return `Teste até ${dataFim} · faltam ${dias} dias`;
   if (dias === 1) return `Teste até ${dataFim} · falta 1 dia`;
   if (dias === 0) return `Teste termina hoje (${dataFim})`;
-  return `Teste vencido em ${dataFim} · há ${Math.abs(dias)} dia(s)`;
+  return `Teste vencido em ${dataFim} · há ${Math.abs(dias)} ${Math.abs(dias) === 1 ? "dia" : "dias"}`;
 }
 function carteirinhaHTML(r) {
   return `<div class="carteirinha" aria-label="Carteirinha ${escapar(r.codigo)}">
@@ -1387,12 +1828,26 @@ function gerarCanvasCarteirinha(r) {
   ctx.fillStyle = grad;
   ctx.beginPath(); ctx.roundRect(6, 6, 1188, 748, 42); ctx.fill();
   ctx.strokeStyle = "#b91c1c"; ctx.lineWidth = 8; ctx.stroke();
+  ctx.strokeStyle = "rgba(252,165,165,.28)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(22, 22, 1156, 716, 32); ctx.stroke();
+  const barraTopo = ctx.createLinearGradient(0, 0, 1200, 0);
+  barraTopo.addColorStop(0, "#8f0f16"); barraTopo.addColorStop(.5, "#ff2e35"); barraTopo.addColorStop(1, "#8f0f16");
+  ctx.save(); ctx.beginPath(); ctx.roundRect(6, 6, 1188, 748, 42); ctx.clip();
+  ctx.fillStyle = barraTopo; ctx.fillRect(0, 0, 1200, 14); ctx.restore();
   ctx.globalAlpha = .10; ctx.font = "340px serif"; ctx.fillText("💀", 880, 700); ctx.globalAlpha = 1;
+  const cortar = (texto, larguraMax) => {
+    let t = String(texto);
+    if (ctx.measureText(t).width <= larguraMax) return t;
+    while (t.length > 1 && ctx.measureText(t + "…").width > larguraMax) t = t.slice(0, -1);
+    return t + "…";
+  };
   ctx.fillStyle = "#fca5a5"; ctx.font = "700 34px Arial"; ctx.fillText("💀 DEAD FARM (DF) · CLÃ DEAD", 56, 84);
   ctx.fillStyle = "#ffffff"; ctx.font = "800 52px Arial"; ctx.fillText("Carteirinha de membro", 56, 148);
   ctx.fillStyle = "#b91c1c"; ctx.beginPath(); ctx.roundRect(900, 48, 244, 92, 18); ctx.fill();
   ctx.fillStyle = "#ffffff"; ctx.font = "900 58px Arial"; ctx.textAlign = "center"; ctx.fillText(r.codigo, 1022, 112); ctx.textAlign = "left";
-  ctx.font = "800 64px Arial"; ctx.fillText(nomeExibicaoRegistro(r), 56, 248);
+  ctx.font = "800 64px Arial"; ctx.fillText(cortar(nomeExibicaoRegistro(r), 1088), 56, 248);
+  ctx.strokeStyle = "rgba(252,165,165,.35)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(56, 274); ctx.lineTo(1144, 274); ctx.stroke();
   const campos = [
     ["Registro", String(r.numero).padStart(3, "0")], ["Nome", nomeExibicaoRegistro(r)],
     ["Idade", r.idade ?? "—"], ["Nick no Oxide", r.nick_oxide || "—"],
@@ -1403,15 +1858,20 @@ function gerarCanvasCarteirinha(r) {
     const x = i % 2 === 0 ? 56 : 640;
     const y = 322 + Math.floor(i / 2) * 96;
     ctx.fillStyle = "#fca5a5"; ctx.font = "700 24px Arial"; ctx.fillText(rotulo.toUpperCase(), x, y);
-    ctx.fillStyle = "#ffffff"; ctx.font = "700 38px Arial"; ctx.fillText(String(valor), x, y + 44);
+    ctx.fillStyle = "#ffffff"; ctx.font = "700 38px Arial"; ctx.fillText(cortar(valor, 500), x, y + 44);
   });
   const cores = { em_teste: "#facc15", aguardando: "#fbbf24", aprovado: "#4ade80", ativo: "#4ade80", reprovado: "#f87171", saiu: "#f87171", saiu: "#f87171" };
   const cor = cores[r.status] || "#d4d4d8";
+  ctx.font = "800 36px Arial";
+  const textoStatus = rotuloStatusRegistro(r.status);
+  const larguraCarimbo = Math.min(760, ctx.measureText(textoStatus).width + 44);
   ctx.save(); ctx.translate(56, 700); ctx.rotate(-.035);
-  ctx.strokeStyle = cor; ctx.lineWidth = 5; ctx.strokeRect(0, -46, 520, 64);
-  ctx.fillStyle = cor; ctx.font = "800 36px Arial"; ctx.fillText(rotuloStatusRegistro(r.status), 18, 0);
+  ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, -46, larguraCarimbo, 64);
+  ctx.strokeStyle = cor; ctx.lineWidth = 5; ctx.strokeRect(0, -46, larguraCarimbo, 64);
+  ctx.fillStyle = cor; ctx.fillText(textoStatus, 18, 0);
   ctx.restore();
-  ctx.fillStyle = "#d4d4d8"; ctx.font = "700 22px Arial"; ctx.fillText("SKULL OF DEATH · FARM COM DISCIPLINA", 700, 716);
+  ctx.fillStyle = "#d4d4d8"; ctx.font = "700 22px Arial"; ctx.textAlign = "right";
+  ctx.fillText("SKULL OF DEATH · FARM COM DISCIPLINA", 1144, 716); ctx.textAlign = "left";
   const prazo = prazoTeste(r);
   if (prazo) { ctx.fillStyle = "#facc15"; ctx.font = "700 26px Arial"; ctx.fillText(`⏳ ${prazo}`, 56, 742); }
   return canvas;
@@ -1454,14 +1914,14 @@ function renderizarRegistro(admin) {
   el("minhas-permissoes").innerHTML = `
     <h3 class="subtitulo-secao">Meu registro</h3>
     ${admin
-      ? `<p class="quando">Conta geral (admin): não tem ficha pessoal no registro. Use o formulário abaixo para adicionar e editar as fichas dos membros e candidatos.</p>`
+      ? `<p class="quando">Conta geral (admin) — sem ficha pessoal. Usa o formulário abaixo pra cuidar das fichas.</p>`
       : meuRegistro
         ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button>`
         : meuIdOxide
-          ? `<p class="quando">Nenhuma ficha com o ID <strong>${escapar(estado.perfil?.id_oxide || "")}</strong> ainda. Confira os números um a um — se estiverem certos, o Comando ainda não completou sua ficha.</p>
+          ? `<p class="quando">Nenhuma ficha com o ID <strong>${escapar(estado.perfil?.id_oxide || "")}</strong> ainda. Confere os números um a um — se estiverem certos, o Comando ainda não completou sua ficha.</p>
              <button type="button" class="btn btn-mini btn-secundario" data-pedir-ajuda-id="1">Pedir ajuda ao Comando</button>`
-          : `<p class="quando">Informe seu ID no Oxide para ligar sua conta à sua ficha — o ID é a única coisa que não muda nunca. Ele fica no seu perfil dentro do jogo (número do jogador).</p>`}
-    ${!admin && estado.perfil?.id_conflito ? `<p class="msg-erro">⚠️ Esse ID já está em outra conta. Confira os números ou fale com o Comando.</p>` : ""}
+          : `<p class="quando">Salva seu ID no Oxide pra ligar sua conta à sua ficha. O ID fica no seu perfil dentro do jogo e nunca muda.</p>`}
+    ${!admin && estado.perfil?.id_conflito ? `<p class="msg-erro">⚠️ Esse ID já está em outra conta. Confere os números ou fala com o Comando.</p>` : ""}
     ${admin ? "" : `<div class="linha-form"><label for="meu-id-oxide">Seu ID no Oxide</label><input id="meu-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40" value="${escapar(estado.perfil?.id_oxide || "")}"><button type="button" class="btn btn-mini btn-primario" data-salvar-id-oxide="1">Salvar ID</button></div>
     <p class="dica">O ID fica no seu perfil dentro do jogo.</p>
     <p class="msg-ok" id="ok-meu-id" role="status"></p><p class="msg-erro" id="erro-meu-id" role="alert"></p>`}
@@ -1477,7 +1937,7 @@ function renderizarRegistro(admin) {
       <div class="resumo-numero"><span class="valor">${ativos}</span><span class="legenda">✅ ativos/aprovados</span></div>
       <div class="resumo-numero"><span class="valor">${identificar}</span><span class="legenda">🔎 a identificar</span></div>
     </div>
-    <p class="quando">As fichas são ligadas ao ID no Oxide do jogador — a única coisa que não muda nunca — sem cargo e sem ligação direta com contas do site. Quem entra com o mesmo ID de uma ficha vê o próprio registro em “Meu registro”.</p>`;
+    <p class="quando">Ficha é ligada ao ID no Oxide — a única coisa que nunca muda. Quem salva o mesmo ID vê a própria ficha em “Meu registro”.</p>`;
   const filtro = el("registro-filtro")?.value || "todos";
   const busca = normalizarNick(el("registro-busca")?.value || "");
   const filtrados = registros.filter(r => {
@@ -1488,7 +1948,7 @@ function renderizarRegistro(admin) {
     return texto.includes(busca);
   });
   const contador = el("registro-contador");
-  if (contador) contador.textContent = `${filtrados.length} ficha(s)`;
+  if (contador) contador.textContent = `${filtrados.length} ${filtrados.length === 1 ? "ficha" : "fichas"}`;
   caixa.innerHTML = filtrados.length ? `<ul class="lista registro-lista">${filtrados.map(r => `
     <li>
       <details class="ficha-detalhes">
@@ -1511,7 +1971,7 @@ function renderizarRegistro(admin) {
           <button type="button" class="btn btn-mini btn-remover" data-excluir-registro="${r.id}">Excluir</button>` : ""}
         </div>
       </details>
-    </li>`).join("")}</ul>` : `<p class="vazio">Nenhum registro neste filtro.</p>`;
+    </li>`).join("")}</ul>` : `<p class="vazio">Nenhuma ficha neste filtro. Limpa a busca ou troca o filtro.</p>`;
 }
 function proximoNumeroLivreAnterior() {
   const usados = new Set(estado.registros.map(r => r.numero));
@@ -1529,8 +1989,8 @@ function limparFormularioRegistro() {
   el("registro-data").value = new Date().toISOString().slice(0, 10);
   el("registro-status").value = "em_teste";
   el("registro-observacao").value = "";
-  el("registro-form-titulo").textContent = "Adicionar registro";
-  el("btn-salvar-registro").textContent = "Adicionar registro";
+  el("registro-form-titulo").textContent = "Adicionar ficha";
+  el("btn-salvar-registro").textContent = "Adicionar ficha";
   el("btn-cancelar-registro").classList.add("oculto");
   el("erro-registro").textContent = "";
 }
@@ -1546,7 +2006,7 @@ function preencherFormularioRegistro(registro) {
   el("registro-status").value = registro.status || "saiu";
   el("registro-observacao").value = registro.observacao || "";
   el("registro-form-titulo").textContent = `Editar ${registro.codigo}`;
-  el("btn-salvar-registro").textContent = "Salvar registro";
+  el("btn-salvar-registro").textContent = "Salvar ficha";
   el("btn-cancelar-registro").classList.remove("oculto");
   el("erro-registro").textContent = "";
   el("ok-registro").textContent = "";
@@ -1577,7 +2037,7 @@ el("btn-criar-anteriores")?.addEventListener("click", async () => {
     }))).select(), "Criar lugares anteriores");
   } catch (error) { el("erro-registro").textContent = erroAmigavel(error, "Criar lugares anteriores"); console.error(error); return; }
   await carregarTudo();
-  el("ok-registro").textContent = `${faltantes.length} lugar(es) anterior(es) criado(s). ✅`;
+  el("ok-registro").textContent = `${faltantes.length} ${faltantes.length === 1 ? "lugar anterior criado" : "lugares anteriores criados"}. ✅`;
 });
 el("form-registro")?.addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -1590,11 +2050,11 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
   const observacao = el("registro-observacao").value.trim();
   const idadeTexto = el("registro-idade").value.trim();
   const idade = idadeTexto ? Number.parseInt(idadeTexto, 10) : null;
-  if (!nome) { el("erro-registro").textContent = "Digite o nome da ficha."; return; }
-  if (idadeTexto && (!Number.isInteger(idade) || idade < 5 || idade > 120)) { el("erro-registro").textContent = "Informe uma idade válida ou deixe em branco."; return; }
+  if (!nome) { el("erro-registro").textContent = "Digita o nome da ficha."; return; }
+  if (idadeTexto && (!Number.isInteger(idade) || idade < 5 || idade > 120)) { el("erro-registro").textContent = "Idade inválida — corrige ou deixa em branco."; return; }
   let numero = Number.parseInt(el("registro-numero").value, 10);
   if (!Number.isFinite(numero) || numero <= 0) {
-    if (id) { el("erro-registro").textContent = "Informe o número do registro."; return; }
+    if (id) { el("erro-registro").textContent = "Informa o número da ficha."; return; }
     numero = status === "saiu"
       ? proximoNumeroLivreAnterior()
       : Math.max(36, ...estado.registros.map(r => r.numero)) + 1;
@@ -1620,7 +2080,7 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
     const ocupante = estado.registros.find(r => r.numero === numero);
     if (ocupante && ocupante.nome === "A identificar") {
       // Adicionar ocupando um lugar ainda não identificado.
-      try { await executar(sb.from("registros_membros").update(dados).eq("id", ocupante.id).select(), "Salvar registro"); } catch (e) { error = e; }
+      try { await executar(sb.from("registros_membros").update(dados).eq("id", ocupante.id).select(), "Salvar ficha"); } catch (e) { error = e; }
     } else if (ocupante) {
       // Inserir empurrando as fichas seguintes, sem mexer no D-033.
       const porNumero = new Map(estado.registros.map(r => [r.numero, r]));
@@ -1649,21 +2109,21 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
           await executar(sb.from("registros_membros").update({ numero: n + 1 }).eq("id", mover.id).select(), "Mover registro");
         } catch (e) { error = e; break; }
       }
-      if (!error) { try { await executar(sb.from("registros_membros").insert(dados).select(), "Salvar registro"); } catch (e) { error = e; } }
+      if (!error) { try { await executar(sb.from("registros_membros").insert(dados).select(), "Salvar ficha"); } catch (e) { error = e; } }
     } else {
-      try { await executar(sb.from("registros_membros").insert(dados).select(), "Salvar registro"); } catch (e) { error = e; }
+      try { await executar(sb.from("registros_membros").insert(dados).select(), "Salvar ficha"); } catch (e) { error = e; }
     }
   } else {
-    try { await executar(sb.from("registros_membros").update(dados).eq("id", id).select(), "Salvar registro"); } catch (e) { error = e; }
+    try { await executar(sb.from("registros_membros").update(dados).eq("id", id).select(), "Salvar ficha"); } catch (e) { error = e; }
   }
   if (error) {
-    el("erro-registro").textContent = (error.message || "").includes("duplicate") || (error.message || "").includes("unique") ? "Esse número já está ocupado. Escolha outro número." : erroAmigavel(error, "Salvar registro");
+    el("erro-registro").textContent = (error.message || "").includes("duplicate") || (error.message || "").includes("unique") ? "Esse número já está ocupado. Escolhe outro número." : erroAmigavel(error, "Salvar ficha");
     console.error(error);
     return;
   }
   await carregarTudo();
   limparFormularioRegistro();
-  el("ok-registro").textContent = id ? `Registro D-${String(numero).padStart(3, "0")} salvo! ✅` : `Registro D-${String(numero).padStart(3, "0")} adicionado! ✅`;
+  el("ok-registro").textContent = id ? `Ficha D-${String(numero).padStart(3, "0")} salva! ✅` : `Ficha D-${String(numero).padStart(3, "0")} adicionada! ✅`;
 });
 
 // ---------- patentes e permissões (Comando) ----------
@@ -1706,7 +2166,7 @@ function renderizarPermissoes() {
         <div>
           <span class="quem">${p.ordem}. ${escapar(p.nome)}</span>${p.ativo ? "" : ` <span class="status status-rejeitada">inativa</span>`}<br>
           <span class="quando">${escapar(p.descricao || "")}</span><br>
-          <span class="quando">${membros} membro(s) · ${permissoesLigadas} permissão(ões) ligada(s)</span>
+          <span class="quando">${membros} ${membros === 1 ? "membro" : "membros"} · ${permissoesLigadas} ${permissoesLigadas === 1 ? "permissão ligada" : "permissões ligadas"}</span>
         </div>
         ${podeGerenciarPatentes ? `<div class="acoes">
           <button type="button" class="btn btn-mini btn-secundario" data-editar-patente="${p.id}">Editar</button>
@@ -1740,7 +2200,7 @@ el("form-nova-patente")?.addEventListener("submit", async (ev) => {
   el("ok-patente").textContent = "";
   const nome = el("nova-patente-nome").value.trim().toUpperCase();
   const descricao = el("nova-patente-descricao").value.trim();
-  if (!nome) { el("erro-patente").textContent = "Digite o nome da patente."; return; }
+  if (!nome) { el("erro-patente").textContent = "Digita o nome da patente."; return; }
   const editandoId = el("patente-editando-id").value;
   try {
     if (editandoId) {
@@ -1769,7 +2229,7 @@ function renderizarRanking() {
   }
   if (!estado.ranking.length) {
     caixa.innerHTML = ehSeguidor
-      ? `<p class="vazio">Ninguém pontuou ainda nesta semana. Assim que o Comando confirmar entregas, o ranking aparece aqui. 💀</p>`
+      ? `<p class="vazio">Ninguém pontuou ainda nesta semana. Assim que o Comando aprovar entregas, o ranking aparece aqui. 💀</p>`
       : `<p class="vazio">Ninguém pontuou ainda nesta semana — registra a primeira entrega e sai na frente! 💀<br><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar entrega</button></p>`;
     return;
   }
@@ -1860,7 +2320,7 @@ async function carregarSemanaAnterior(desloc, admin) {
     renderizarSemanaAnterior(admin);
   } catch (erro) {
     console.error(erro);
-    caixa.innerHTML = `<p class="vazio">Não consegui carregar essa semana. Tente de novo.</p>`;
+    caixa.innerHTML = `<p class="vazio">Não consegui carregar essa semana.<br><button type="button" class="btn btn-mini btn-primario" data-tentar-semana="1">Tentar de novo</button></p>`;
   }
 }
 
@@ -1961,7 +2421,7 @@ function atualizarConfirmacaoEntrega() {
   const faltaDepois = RECURSOS.map(r => estado.metas
     ? `${r.emoji} ${Math.max((estado.metas[r.chave] || 0) - aprovado[r.chave] - pendente[r.chave] - v[r.chave], 0)}`
     : "").filter(Boolean).join(" · ");
-  caixa.textContent = `Registrar ⛽ ${v.gasolina} · 🧪 ${v.sulfur} · 🪵 ${v.madeira} para ${lider || "— escolha o Comando —"}${estado.metas ? ` — após confirmação, faltam ${faltaDepois}` : ""}`;
+  caixa.textContent = `Registrar ⛽ ${v.gasolina} · 🧪 ${v.sulfur} · 🪵 ${v.madeira} para ${lider || "— escolha o Comando —"}${estado.metas ? ` — com a aprovação, faltam ${faltaDepois}` : ""}`;
 }
 function erroEntrega(mensagem, campoId) {
   const erro = el("erro-entrega");
@@ -1995,13 +2455,13 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const cargo = el("ent-lider").selectedOptions[0]?.dataset.cargo || null;
   const observacao = el("ent-observacao").value.trim() || null;
   if (gasolina + sulfur + madeira === 0) {
-    erroEntrega("Informe pelo menos um recurso maior que zero.", "ent-gasolina");
+    erroEntrega("Informa a quantidade de pelo menos um recurso.", "ent-gasolina");
     return;
   }
   if (!lider) {
     erroEntrega(estado.lideres.length
-      ? "Selecione pra qual Comando você entregou."
-      : "Nenhum Comando cadastrado ainda. Avise o Comando do clã pra cadastrar os oficiais no site.", "ent-lider");
+      ? "Escolhe pra qual Comando você entregou."
+      : "Nenhum Comando cadastrado no site ainda. Avisa no grupo do clã.", "ent-lider");
     return;
   }
   const btn = ev.target.querySelector("button[type=submit]");
@@ -2036,19 +2496,19 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const aprovadoAgora = somarEntregas(estado.minhasEntregas);
   const pendenteAgora = somarPendentes(estado.minhasEntregas);
   const projecao = estado.metas
-    ? ` Quando confirmar, você chega a ⛽ ${aprovadoAgora.gasolina + pendenteAgora.gasolina} de ${estado.metas.gasolina || 0}.`
+    ? ` Com ela aprovada, você chega a ⛽ ${aprovadoAgora.gasolina + pendenteAgora.gasolina} de ${estado.metas.gasolina || 0}.`
     : "";
   const cartao = el("cartao-confirmacao");
   if (eraEdicao) {
     mostrarPainel(origem);
     el("ok-entrega").textContent = admin
       ? "Alterações salvas! ✅"
-      : "Alterações salvas! ⏳ A entrega voltou pra confirmação do Comando.";
+      : "Alterações salvas! ⏳ A entrega voltou pra aprovação do Comando.";
     if (cartao) cartao.classList.add("oculto");
   } else {
     el("ok-entrega").textContent = "";
     if (cartao) {
-      cartao.textContent = `✅ Entrega registrada: ⛽ ${gasolina} · 🧪 ${sulfur} · 🪵 ${madeira} para ${lider} — aguardando confirmação do Comando.${projecao}`;
+      cartao.textContent = `✅ Entrega registrada: ⛽ ${gasolina} · 🧪 ${sulfur} · 🪵 ${madeira} para ${lider} — aguardando aprovação do Comando.${projecao}`;
       cartao.classList.remove("oculto");
       cartao.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -2060,7 +2520,7 @@ el("form-entrega").addEventListener("submit", async (ev) => {
 
 function sairModoEdicao() {
   estado.editandoId = null;
-  el("btn-enviar-entrega").textContent = "Enviar entrega";
+  el("btn-enviar-entrega").textContent = "Registrar entrega";
   el("btn-cancelar-edicao").classList.add("oculto");
   el("editando-aviso").classList.add("oculto");
   el("editando-aviso").textContent = "";
@@ -2085,7 +2545,7 @@ function entrarModoEdicao(entrega, origem) {
   const admin = estado.perfil?.role === "admin";
   el("editando-aviso").textContent = admin
     ? `✏️ Editando a entrega de ${formatarDataHora(entrega.created_at)}.`
-    : `✏️ Editando a entrega de ${formatarDataHora(entrega.created_at)}. Ao salvar, ela volta pra confirmação do Comando.`;
+    : `✏️ Editando a entrega de ${formatarDataHora(entrega.created_at)}. Ao salvar, ela volta pra aprovação do Comando.`;
   el("editando-aviso").classList.remove("oculto");
   el("btn-enviar-entrega").textContent = "Salvar alterações";
   el("btn-cancelar-edicao").classList.remove("oculto");
@@ -2115,7 +2575,7 @@ el("form-lider").addEventListener("submit", async (ev) => {
   el("erro-lider").textContent = "";
   el("ok-lider").textContent = "";
   const nome = el("novo-lider").value.trim();
-  if (!nome) { el("erro-lider").textContent = "Digite o nick do oficial."; return; }
+  if (!nome) { el("erro-lider").textContent = "Digita o nick do oficial."; return; }
   const cargo = el("novo-lider-cargo").value;
   try {
     await executar(sb.from("lideres").insert({ nome, cargo }).select(), "Adicionar oficial");
@@ -2152,7 +2612,7 @@ el("form-codigo-entrada").addEventListener("submit", async (ev) => {
       usos_max: usosMax,
       created_by: estado.perfil?.id || null
     }).select(), "Criar código");
-  } catch (error) { el("erro-codigo-entrada").textContent = error.code === "23505" ? "Esse código já existe. Escolha outro." : erroAmigavel(error, "Criar código"); return; }
+  } catch (error) { el("erro-codigo-entrada").textContent = error.code === "23505" ? "Esse código já existe. Escolhe outro." : erroAmigavel(error, "Criar código"); return; }
   el("ok-codigo-entrada").textContent = `Código ${codigo} criado! Passe só para os membros do clã.`;
   ev.target.reset();
   await carregarTudo();
@@ -2183,7 +2643,7 @@ el("form-dia-sem-farm").addEventListener("submit", async (ev) => {
   el("ok-dia-sem-farm").textContent = "";
   const data = el("dia-sem-farm-data").value;
   const motivo = el("dia-sem-farm-motivo").value.trim() || null;
-  if (!data) { el("erro-dia-sem-farm").textContent = "Escolha o dia do evento."; return; }
+  if (!data) { el("erro-dia-sem-farm").textContent = "Escolhe o dia do evento."; return; }
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
   let error = null;
@@ -2329,7 +2789,7 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-chip],[data-completar],[data-copiar-convite],[data-vincular-oficial]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-tentar-semana],[data-chip],[data-completar],[data-copiar-convite],[data-vincular-oficial],[data-copiar-cobranca-lideranca],[data-copiar-reconhecimento],[data-usar-meta-sugerida],[data-copiar-lembrete-id],[data-copiar-fechamento]");
   if (!alvo) return;
 
   if (alvo.dataset.salvarIdOxide) {
@@ -2354,7 +2814,7 @@ document.addEventListener("click", async (ev) => {
         return;
       }
       const texto = prefixo === "id_duplicado" || msg.includes("duplicate") || msg.includes("unique")
-        ? (detalhe || "Esse ID já está em outra conta. Confira os números ou fale com o Comando.")
+        ? (detalhe || "Esse ID já está em outra conta. Confere os números ou fala com o Comando.")
         : prefixo === "formato"
           ? (detalhe || "Formato de ID inválido. Confira o número do seu perfil no jogo.")
           : erroAmigavel(error, "Salvar ID");
@@ -2370,7 +2830,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (alvo.dataset.pedirAjudaId) {
-    const texto = `💀 Comando, meu ID no Oxide é ${estado.perfil?.id_oxide || ""} (nick ${estado.perfil?.display_name || ""}) e minha ficha não apareceu no DEAD FARM. Podem completar minha ficha?`;
+    const texto = `💀 Comando, meu ID no Oxide é ${estado.perfil?.id_oxide || ""} (nick ${estado.perfil?.display_name || ""}) e minha ficha não apareceu no DEAD FARM. Completem minha ficha, por favor.`;
     try { await navigator.clipboard.writeText(texto); } catch {
       const area = document.createElement("textarea"); area.value = texto; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
     }
@@ -2390,6 +2850,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (alvo.dataset.repetirMeta) { await repetirMeta(); return; }
   if (alvo.dataset.tentarRanking) { await carregarTudo(); return; }
+  if (alvo.dataset.tentarSemana) { await carregarSemanaAnterior(Number.parseInt(el("semana-anterior-select")?.value, 10) || 1, estado.perfil?.role === "admin" || temPermissao("relatorios_ver")); return; }
   if (alvo.dataset.chip) {
     const [chave, valor] = alvo.dataset.chip.split(":");
     const campo = el(`ent-${chave}`);
@@ -2409,12 +2870,61 @@ document.addEventListener("click", async (ev) => {
     const lider = estado.lideres.find(l => String(l.id) === alvo.dataset.copiarConvite);
     const codigo = estado.codigosEntrada.find(c => c.ativo)?.codigo || "";
     const texto = `💀 ${lider?.nome || "Oficial"}, entra no DEAD FARM, o site oficial do farm do Clã Dead: https://deadfarm.vercel.app
-Cria sua conta com o código de membro: ${codigo}
+Cria a conta com o código de membro: ${codigo}
 No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra sua carteirinha aparecer. Depois avisa o Comando pra aprovar.`;
     try { await navigator.clipboard.writeText(texto); } catch {
       const area = document.createElement("textarea"); area.value = texto; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
     }
     alvo.textContent = "Convite copiado ✓";
+    return;
+  }
+  if (alvo.dataset.copiarCobrancaLideranca) {
+    const linha = (estado.ritmoLideranca || []).find(l => String(l.user_id) === alvo.dataset.copiarCobrancaLideranca);
+    if (!linha) return;
+    const janela = janelaCobranca();
+    const tipo = janela.ativa ? janela.tipo : (linha.risco_geral === "vermelho" ? "firme" : "leve");
+    await copiarTexto(textoCobrancaLideranca(linha, tipo), "ok-lideranca", `Cobrança de ${linha.display_name} copiada! Cola no grupo. 📲`);
+    alvo.textContent = "Cobrança copiada ✓";
+    return;
+  }
+  if (alvo.dataset.copiarReconhecimento) {
+    const linha = (estado.ritmoLideranca || []).find(l => String(l.user_id) === alvo.dataset.copiarReconhecimento);
+    if (!linha) return;
+    const r = piorRecurso(linha);
+    const meta = r ? linha.recursos[r.chave].meta : "";
+    await copiarTexto(`✅ ${linha.display_name} fechou a meta da semana (${meta}). 💀\nÉ assim que a DEAD cresce. Ranking atualizado no site.`, "ok-lideranca", "Reconhecimento copiado! Cola no grupo. ✅");
+    alvo.textContent = "Copiado ✓";
+    return;
+  }
+  if (alvo.dataset.usarMetaSugerida) {
+    const sug = estado.metaSugerida;
+    if (!sug) return;
+    // Só pré-preenche o formulário — salvar continua sendo decisão da liderança.
+    el("meta-gasolina").value = sug.gasolina?.meta_sugerida ?? 0;
+    el("meta-sulfur").value = sug.sulfur?.meta_sugerida ?? 0;
+    el("meta-madeira").value = sug.madeira?.meta_sugerida ?? 0;
+    const proxDomingo = new Date(Date.UTC(partesCla().ano, partesCla().mes - 1, partesCla().dia + (7 - agoraCla().diaSemana)));
+    const proxTxt = `${String(proxDomingo.getUTCDate()).padStart(2, "0")}/${String(proxDomingo.getUTCMonth() + 1).padStart(2, "0")}/${proxDomingo.getUTCFullYear()}`;
+    el("meta-origem").textContent = `Base sugerida pra semana de ${proxTxt} — sugestão automática, nada salvo. Confere, ajusta e salva: quem define a meta é a liderança. (Salvar agora grava na semana atual; pra valer na próxima, salva a partir de domingo.)`;
+    el("ok-metas").textContent = "";
+    el("erro-metas").textContent = "";
+    mostrarPainel("painel-metas");
+    fecharMenu();
+    window.scrollTo(0, 0);
+    mostrarAviso("🎯 Valores sugeridos preenchidos em Metas. Confere e salva — a meta só muda com o seu salvar.", "painel-metas");
+    return;
+  }
+  if (alvo.dataset.copiarLembreteId) {
+    const p = (estado.todosPerfis || []).find(x => String(x.id) === alvo.dataset.copiarLembreteId);
+    if (!p) return;
+    const texto = `🪪 ${p.display_name}, falta seu ID no Oxide no site.\nSem ele sua carteirinha não aparece. É rápido: entra no DEAD FARM → Registro oficial → Meu registro → salva o ID (fica no seu perfil dentro do jogo).\nhttps://deadfarm.vercel.app`;
+    await copiarTexto(texto, "ok-lideranca", `Lembrete pra ${p.display_name} copiado! 🪪`);
+    alvo.textContent = "Lembrete copiado ✓";
+    return;
+  }
+  if (alvo.dataset.copiarFechamento) {
+    await copiarTexto(textoFechamentoSabado(), "ok-lideranca", "Fechamento copiado! Cola no grupo. 💀");
+    alvo.textContent = "Fechamento copiado ✓";
     return;
   }
   if (alvo.dataset.vincularOficial) {
@@ -2699,7 +3209,7 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
     }
   }
   const pendentesDiscord = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length;
-  if (pendentesDiscord) texto += `⏳ ${pendentesDiscord} entrega(s) aguardando confirmação do Comando.\n`;
+  if (pendentesDiscord) texto += `⏳ ${pendentesDiscord} ${pendentesDiscord === 1 ? "entrega" : "entregas"} aguardando aprovação do Comando.\n`;
   texto += `\n`;
 
   const completos = [];
@@ -2721,8 +3231,8 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
       devendo.push(`• ${nomeComCargo} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
     }
   }
-  if (completos.length) texto += `**Completaram a meta:**\n${completos.join("\n")}\n\n`;
-  if (devendo.length) texto += `**Ainda devendo:**\n${devendo.join("\n")}\n`;
+  if (completos.length) texto += `Meta completa:\n${completos.join("\n")}\n\n`;
+  if (devendo.length) texto += `Devendo farm:\n${devendo.join("\n")}\n`;
   if (!aprovados.length) texto += "Nenhum membro aprovado ainda.\n";
 
   await copiarTexto(texto, "ok-copiar", "Resumo copiado! É só colar no Discord. ✅");
@@ -2741,7 +3251,7 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   const prazo = (eventoHoje ? `🎉 *A Meta de Hoje não é obrigatória, foque no evento: ${eventoHoje.motivo || "evento do clã"}*\n` : "") +
     (diasFarm === 0
       ? "⏰ *A semana fecha HOJE (sábado)!*"
-      : `⏰ A semana fecha sábado — restam ${diasFarm} dia(s) de farm.`);
+      : `⏰ A semana fecha sábado — ${diasFarm === 1 ? "resta 1 dia" : `restam ${diasFarm} dias`} de farm.`);
 
   let texto = `💀 *DEAD FARM (DF) — FARM DA SEMANA* (${semana.texto})\n${prazo}\n`;
   if (estado.metas) {
@@ -2768,8 +3278,8 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
       devendo.push(`• ${nomeComCargo} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
     }
   }
-  if (emDia.length) texto += `\n*Em dia:*\n${emDia.join("\n")}\n`;
-  if (devendo.length) texto += `\n*Devendo farm:*\n${devendo.join("\n")}\n`;
+  if (emDia.length) texto += `\nMeta completa:\n${emDia.join("\n")}\n`;
+  if (devendo.length) texto += `\nDevendo farm:\n${devendo.join("\n")}\n`;
   if (!aprovados.length) texto += "\nNenhum membro aprovado ainda.\n";
   texto += `\nBora farmar, tropa! 💀 Registra a entrega no site: https://deadfarm.vercel.app`;
 
@@ -2812,7 +3322,7 @@ function eventoAoVivo(tabela, payload) {
   const novo = payload.new || {};
   if (tabela === "deliveries") {
     if (payload.eventType === "INSERT" && admin && novo.user_id !== estado.usuario.id) {
-      mostrarAviso("🔔 Nova entrega aguardando confirmação", "painel-aprovar");
+      mostrarAviso("🔔 Nova entrega aguardando aprovação", "painel-aprovar");
     }
     if (payload.eventType === "UPDATE") {
       const antes = statusLocalEntrega(novo.id);
@@ -2821,7 +3331,7 @@ function eventoAoVivo(tabela, payload) {
         else if (antes !== "rejeitada" && novo.status === "rejeitada") mostrarAviso("❌ Sua entrega foi rejeitada. Fala com o Comando.", "painel-historico");
       }
       if (admin && novo.user_id !== estado.usuario.id && novo.status === "pendente" && antes && antes !== "pendente") {
-        mostrarAviso("🔔 Uma entrega foi editada e aguarda confirmação", "painel-aprovar");
+        mostrarAviso("🔔 Uma entrega foi editada e aguarda aprovação", "painel-aprovar");
       }
     }
   }
@@ -2962,6 +3472,7 @@ async function atualizarAoVivo(tabela = "tudo") {
     estado.diasSemFarm = await carregarDiasSemFarm();
     estado.metasAnteriores = await carregarMetasAnteriores(semana);
     estado.pendentesAntigas = await carregarPendentesAntigas(semana);
+    await carregarLideranca(semana);
     finalizarAtualizacaoAoVivo(admin);
   } catch (erro) {
     console.error(erro);
