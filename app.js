@@ -46,7 +46,13 @@ function seloCodigo(perfil) {
 }
 
 function seloCargo(cargo) {
-  return cargo ? ` <span class="status status-sem-meta">${escapar(cargo)}</span>` : "";
+  if (!cargo) return "";
+  const c = String(cargo).toUpperCase();
+  const nivel = c.includes("COMANDO") ? "selo-comando"
+    : /(TENENTE|SARGENTO|SUBTENENTE)/.test(c) ? "selo-oficial"
+    : c.includes("LÍDER") || c.includes("LIDER") ? "selo-lider"
+    : "selo-soldado";
+  return ` <span class="status ${nivel}">${escapar(cargo)}</span>`;
 }
 
 function rotuloComando(e) {
@@ -54,10 +60,11 @@ function rotuloComando(e) {
   return ` · entregue para <strong>${escapar(e.lider)}</strong>${e.cargo ? ` (${escapar(e.cargo)})` : ""}`;
 }
 
+const svgRecurso = (path) => `<svg class="icone-recurso" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 const RECURSOS = [
-  { chave: "gasolina", rotulo: "Gasolina", emoji: "⛽" },
-  { chave: "sulfur",   rotulo: "Sulfur",   emoji: "🧪" },
-  { chave: "madeira",  rotulo: "Madeira",  emoji: "🪵" }
+  { chave: "gasolina", rotulo: "Gasolina", emoji: "⛽", svg: svgRecurso('<path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M15 9l3-2v6a2 2 0 0 0 4 0V9.5L19 6"/><path d="M8 7h4v4H8z"/>') },
+  { chave: "sulfur",   rotulo: "Sulfur",   emoji: "🧪", svg: svgRecurso('<path d="M10 3h4"/><path d="M11 3v5.2L5.8 18a2 2 0 0 0 1.8 3h8.8a2 2 0 0 0 1.8-3L13 8.2V3"/><path d="M8 14h8"/>') },
+  { chave: "madeira",  rotulo: "Madeira",  emoji: "🪵", svg: svgRecurso('<circle cx="7" cy="17" r="3.2"/><circle cx="16.5" cy="17" r="3.2"/><circle cx="11.7" cy="10.5" r="3.2"/><path d="M7 17h.01M16.5 17h.01M11.7 10.5h.01"/>') }
 ];
 
 const configurado =
@@ -317,7 +324,7 @@ function htmlProgresso(entregue, metas, pendente = { gasolina: 0, sulfur: 0, mad
     html += `
       <div class="recurso-progresso">
         <div class="recurso-cabecalho">
-          <span>${r.emoji} ${r.rotulo}</span>
+          <span>${r.svg} ${r.rotulo}</span>
           <span class="recurso-numeros">${feito} de ${meta} · falta ${falta}${pend ? ` · ⏳ ${pend} aguardando` : ""}</span>
         </div>
         <div class="barra"><div class="barra-preenchida ${pct >= 100 ? "completa" : ""}" style="width:${pct}%"></div>${pctPend > 0 ? `<div class="barra-pendente" style="left:${pct}%;width:${pctPend}%"></div>` : ""}</div>
@@ -333,7 +340,7 @@ function htmlProgresso(entregue, metas, pendente = { gasolina: 0, sulfur: 0, mad
 }
 
 function htmlEntregueSimples(entregue) {
-  const partes = RECURSOS.map(r => `${r.emoji} ${entregue[r.chave] || 0}`).join(" · ");
+  const partes = RECURSOS.map(r => `${r.svg} ${entregue[r.chave] || 0}`).join(" · ");
   return `<p class="vazio">Entregue até agora: ${partes}</p>`;
 }
 
@@ -874,12 +881,13 @@ function montarBarraInferior(admin) {
   const barra = el("barra-inferior");
   const ehSeguidor = estado.perfil?.tipo_acesso === "seguidor";
   if (ehSeguidor) { barra.classList.add("oculto"); return; }
+  const svgBarra = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
   const itens = [
-    { painel: "painel-ranking", rotulo: "Início", icone: "🏠" },
-    ...(admin ? [] : [{ painel: "painel-registrar", rotulo: "Registrar", icone: "📝" }]),
-    ...(ehLideranca() ? [{ painel: "painel-lideranca", rotulo: "Liderança", icone: "🛡️" }] : []),
-    { painel: "painel-registro", rotulo: "Registro", icone: "🎖️" },
-    { painel: "", rotulo: "Mais", icone: "☰", mais: true }
+    { painel: "painel-ranking", rotulo: "Início", icone: svgBarra('<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M9.5 19.5v-5h5v5"/>') },
+    ...(admin ? [] : [{ painel: "painel-registrar", rotulo: "Registrar", icone: svgBarra('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>') }]),
+    ...(ehLideranca() ? [{ painel: "painel-lideranca", rotulo: "Liderança", icone: svgBarra('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>') }] : []),
+    { painel: "painel-registro", rotulo: "Registro", icone: svgBarra('<circle cx="12" cy="14" r="5"/><path d="M12 11.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 13.6l2-.3z" fill="currentColor" stroke="none"/><path d="M8.5 3.5 12 9l3.5-5.5"/>') },
+    { painel: "", rotulo: "Mais", icone: svgBarra('<path d="M4 7h16M4 12h16M4 17h16"/>'), mais: true }
   ];
   barra.innerHTML = "";
   for (const item of itens) {
@@ -921,7 +929,7 @@ function renderizarBento(linhas) {
           <span class="anel ${media >= 100 ? "status-completo" : media > 0 ? "status-andamento" : "status-nao-iniciou"}" style="--pct:${Math.min(100, media)}" role="img" aria-label="${media}% da meta do clã"><span class="anel-centro">${media}%</span></span>
           <div class="bento-heroi-textos">
             <p class="rotulo">Semana do clã</p>
-            <p class="bento-falta">${metas ? `Meta: ⛽ ${metas.gasolina} · 🧪 ${metas.sulfur} · 🪵 ${metas.madeira} por membro` : "Sem meta definida nesta semana."}</p>
+            <p class="bento-falta">${metas ? `Meta: ${RECURSOS.map(r => `${r.svg} ${metas[r.chave]}`).join(" · ")} por membro` : "Sem meta definida nesta semana."}</p>
           </div>
         </div>
         <div class="cartao bento-mini"><span class="bento-numero">${ativos}</span><span class="bento-legenda">membros no farm</span></div>
@@ -935,7 +943,7 @@ function renderizarBento(linhas) {
   const faltaTexto = eu && metas
     ? RECURSOS.map(r => {
         const falta = Math.max(0, (metas[r.chave] || 0) - (eu.total[r.chave] || 0));
-        return falta > 0 ? `${r.emoji} faltam ${falta}` : `${r.emoji} ok`;
+        return falta > 0 ? `${r.svg} faltam ${falta}` : `${r.svg} ok`;
       }).join(" · ")
     : "Sem meta definida nesta semana.";
   caixa.innerHTML = `
@@ -1404,7 +1412,7 @@ function renderizarLideranca() {
           </div>
           ${RECURSOS.filter(r => (l.recursos?.[r.chave]?.meta || 0) > 0).map(r => {
             const d = l.recursos[r.chave];
-            return `<p class="lideranca-recurso">${r.emoji} ${r.rotulo}: <strong>${d.aprovado}/${d.meta}</strong>${d.pendente ? ` · ⏳ ${d.pendente} pendente` : ""}${d.falta ? ` · falta <strong>${d.falta}</strong>` : " · ✅ fechou"}${d.ritmo_necessario && d.falta ? ` · ritmo ${d.ritmo_necessario}/dia` : ""} · projeção ~${d.projecao} ${seloRisco(d.risco)}</p>`;
+            return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: <strong>${d.aprovado}/${d.meta}</strong>${d.pendente ? ` · ⏳ ${d.pendente} pendente` : ""}${d.falta ? ` · falta <strong>${d.falta}</strong>` : " · ✅ fechou"}${d.ritmo_necessario && d.falta ? ` · ritmo ${d.ritmo_necessario}/dia` : ""} · projeção ~${d.projecao} ${seloRisco(d.risco)}</p>`;
           }).join("")}
           <p class="quando">${l.dias_ativos} ${l.dias_ativos === 1 ? "dia ativo" : "dias ativos"}${l.entregou_hoje ? " · entregou hoje ✓" : ""}${l.pendente_mais_antigo_horas ? ` · pendente há ${l.pendente_mais_antigo_horas}h` : ""}</p>
         </div>`).join("")}`;
@@ -1451,7 +1459,7 @@ function renderizarLideranca() {
     itensEmpurrao.push(`
       <div class="lideranca-membro">
         <div class="lideranca-membro-topo"><span class="quem">${escapar(l.display_name)}</span>${seloRisco(l.risco_geral)}</div>
-        <p class="dica">${d ? `Faltam <strong>${d.falta}</strong> de ${r.emoji} ${r.rotulo} (projeção ~${d.projecao} de ${d.meta}).` : ""} ${escapar(l.motivo_acao || "")}</p>
+        <p class="dica">${d ? `Faltam <strong>${d.falta}</strong> de ${r.svg} ${r.rotulo} (projeção ~${d.projecao} de ${d.meta}).` : ""} ${escapar(l.motivo_acao || "")}</p>
         ${acaoHtml}
       </div>`);
   }
@@ -1472,7 +1480,7 @@ function renderizarLideranca() {
       ${RECURSOS.map(r => {
         const s = sug[r.chave];
         if (!s) return "";
-        return `<p class="lideranca-recurso">${r.emoji} ${r.rotulo}: atual <strong>${s.meta_atual}</strong> → sugerida <strong>${s.meta_sugerida}</strong><br><span class="quando">${escapar(s.motivo || "")}</span></p>`;
+        return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: atual <strong>${s.meta_atual}</strong> → sugerida <strong>${s.meta_sugerida}</strong><br><span class="quando">${escapar(s.motivo || "")}</span></p>`;
       }).join("")}
       <p class="dica"><strong>Sugestão automática. Quem define a meta é a liderança.</strong> O botão só pré-preenche o formulário de Metas — nada é salvo sem você conferir e salvar.</p>
       <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-usar-meta-sugerida="1">Usar como base em Metas (semana de ${proxTxt})</button></div>`;
@@ -1637,7 +1645,7 @@ function renderizarTudo(admin) {
       ${RECURSOS.map(r => `
         <div class="resumo-numero">
           <span class="valor">${totalCla[r.chave]}</span>
-          <span class="legenda">${r.emoji} ${r.rotulo} entregue</span>
+          <span class="legenda">${r.svg} ${r.rotulo} entregue</span>
         </div>`).join("")}
     </div>
     <p class="resumo-membros">
@@ -2334,7 +2342,8 @@ function renderizarRanking() {
     a.display_name.localeCompare(b.display_name)
   );
 
-  const medalhas = ["🥇", "🥈", "🥉"];
+  const medalhaSvg = (n, cor) => `<svg class="medalha" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="${cor}"/><circle cx="12" cy="13" r="5.4" fill="rgba(0,0,0,0.18)"/><text x="12" y="17" text-anchor="middle" font-size="9" font-weight="700" fill="#1a1206" font-family="Rajdhani, sans-serif">${n}</text><path d="M8.5 2.5 12 7l3.5-4.5" stroke="${cor}" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`;
+  const medalhas = [medalhaSvg(1, "#f5b301"), medalhaSvg(2, "#c9ced6"), medalhaSvg(3, "#d08a4e")];
   const podio = linhas.slice(0, 3);
   const resto = linhas.slice(3);
 
@@ -2349,7 +2358,7 @@ function renderizarRanking() {
         <div class="ranking-nome">
           <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.codigo ? `<span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : ""}${(l.patente || l.cargo) ? seloCargo(l.patente || l.cargo) : ""}${l.user_id === estado.usuario.id ? `<span class="status status-completo">Você</span>` : ""}${pendentePorUsuario.get(l.user_id) ? `<span class="status status-andamento">⏳ ${pendentePorUsuario.get(l.user_id)} aguardando</span>` : ""}
         </div>
-        <span class="valores">⛽ ${l.total.gasolina} · 🧪 ${l.total.sulfur} · 🪵 ${l.total.madeira}</span>
+        <span class="valores">${RECURSOS.map(r => `${r.svg} ${l.total[r.chave]}`).join(" · ")}</span>
         ${estado.metas ? `<div class="ranking-barra" role="img" aria-label="${l.prog.pct}% da meta"><span class="ranking-barra-fill status-${l.prog.status}" style="width:${Math.min(100, l.prog.pct)}%"></span></div>` : ""}
       </div>
       <div class="ranking-pct">
@@ -2447,7 +2456,7 @@ function renderizarSemanaAnterior(admin) {
       ${RECURSOS.map(r => `
         <div class="resumo-numero">
           <span class="valor">${totalCla[r.chave]}</span>
-          <span class="legenda">${r.emoji} ${r.rotulo} entregue</span>
+          <span class="legenda">${r.svg} ${r.rotulo} entregue</span>
         </div>`).join("")}
     </div>
     ${metas ? `<p class="dica">Meta daquela semana: ⛽ ${metas.gasolina} · 🧪 ${metas.sulfur} · 🪵 ${metas.madeira} por membro.</p>` : `<p class="dica">Naquela semana não havia meta definida.</p>`}

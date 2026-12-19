@@ -257,9 +257,9 @@ h2, h3, .marca h1, .semana, .resumo-numero .valor, .ranking-lista .pct, .bento-n
 .semana { color: #fff; }
 .usuario-box { text-align: left; }
 @media (max-width: 560px) {
-  .cabecalho-semana { flex-direction: row; align-items: flex-start; }
+  .cabecalho-semana { flex-direction: column; gap: 6px; }
   .cabecalho-semana .semana, .cabecalho-semana .usuario { font-size: 0.95rem; }
-  .usuario-box { text-align: right; margin-left: auto; }
+  .usuario-box { text-align: left; }
   .logo-cla { width: 64px; height: 64px; }
   .subtitulo { font-size: 0.7rem; letter-spacing: 0.08em; }
 
@@ -1426,4 +1426,36 @@ body.login-ativo > footer {
     padding: 2px 7px;
   }
   .ranking-nome .quem { font-size: 0.95rem; }
+}
+
+/* ---------- v49 Pacote C: ícones, micro-interações, selos ---------- */
+.icone-recurso { width: 1.05em; height: 1.05em; vertical-align: -0.18em; color: var(--vermelho-suave); }
+.medalha { width: 1.35em; height: 1.35em; vertical-align: -0.32em; }
+.barra-item .barra-icone svg { width: 23px; height: 23px; display: block; }
+.barra-item .barra-icone { line-height: 0; }
+
+.selo-comando { background: linear-gradient(90deg, rgba(245,179,1,0.22), rgba(224,30,38,0.22)); color: #ffd97a; border-color: rgba(245,179,1,0.55); }
+.selo-oficial { background: rgba(245,179,1,0.13); color: var(--amarelo-claro); border-color: rgba(245,179,1,0.4); }
+.selo-lider { background: rgba(148,163,184,0.14); color: #c3cad4; border-color: rgba(148,163,184,0.4); }
+.selo-soldado { background: var(--superficie-3); color: var(--texto-fraco); border-color: var(--borda); }
+
+/* micro-interações */
+.btn:active, .barra-item:active, .menu-item:active, .chip:active { transform: scale(0.98); }
+.btn, .barra-item, .menu-item, .chip { transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+.painel:not(.oculto) { animation: painel-entra 0.18s ease-out; }
+@keyframes painel-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.ranking-barra-fill { transition: width 0.6s ease-out; }
+@property --pct { syntax: "<number>"; initial-value: 0; inherits: false; }
+.anel { animation: anel-sobe 0.8s ease-out; }
+@keyframes anel-sobe { from { --pct: 0; } }
+
+/* carteirinha premium */
+.carteirinha { position: relative; overflow: hidden; }
+.carteirinha::after {
+  content: "";
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.09) 45%, transparent 60%),
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.015) 0 6px, transparent 6px 12px);
+  pointer-events: none;
 }
