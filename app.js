@@ -1930,25 +1930,18 @@ function renderizarRegistro(admin) {
   const minhas = admin
     ? ["Acesso total do Comando (conta geral)"]
     : estado.permissoesCatalogo.filter(p => estado.minhasPermissoes.has(p.chave)).map(p => p.rotulo);
-  el("minhas-permissoes").innerHTML = `
+  el("minhas-permissoes").innerHTML = admin ? "" : `
     <h3 class="subtitulo-secao">Meu registro</h3>
-    ${admin
-      ? `<p class="quando">Conta geral (admin) — sem ficha pessoal. Usa o formulário abaixo pra cuidar das fichas.</p>`
-      : meuRegistro
+    ${meuRegistro
         ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button>`
         : meuIdOxide
           ? `<p class="quando">Nenhuma ficha com o ID <strong>${escapar(estado.perfil?.id_oxide || "")}</strong> ainda. Confere os números um a um — se estiverem certos, o Comando ainda não completou sua ficha.</p>
              <button type="button" class="btn btn-mini btn-secundario" data-pedir-ajuda-id="1">Pedir ajuda ao Comando</button>`
           : `<p class="quando">Salva seu ID no Oxide pra ligar sua conta à sua ficha. O ID fica no seu perfil dentro do jogo e nunca muda.</p>`}
-    ${!admin && estado.perfil?.id_conflito ? `<p class="msg-erro">⚠️ Esse ID já está em outra conta. Confere os números ou fala com o Comando.</p>` : ""}
-    ${admin ? "" : `<div class="linha-form"><label for="meu-id-oxide">Seu ID no Oxide</label><input id="meu-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40" value="${escapar(estado.perfil?.id_oxide || "")}"><button type="button" class="btn btn-mini btn-primario" data-salvar-id-oxide="1">Salvar ID</button></div>
+    ${estado.perfil?.id_conflito ? `<p class="msg-erro">⚠️ Esse ID já está em outra conta. Confere os números ou fala com o Comando.</p>` : ""}
+    <div class="linha-form"><label for="meu-id-oxide">Seu ID no Oxide</label><input id="meu-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40" value="${escapar(estado.perfil?.id_oxide || "")}"><button type="button" class="btn btn-mini btn-primario" data-salvar-id-oxide="1">Salvar ID</button></div>
     <p class="dica">O ID fica no seu perfil dentro do jogo.</p>
-    <p class="msg-ok" id="ok-meu-id" role="status"></p><p class="msg-erro" id="erro-meu-id" role="alert"></p>`}
-    <h3 class="subtitulo-secao">Minha patente</h3>
-    <p><span class="codigo-badge">${escapar(codigoMembro(estado.perfil) || "—")}</span> <strong>${escapar(nomePatente(estado.perfil) || "Sem patente")}</strong>${minhaPatente?.descricao ? `<br><span class="quando">${escapar(minhaPatente.descricao)}</span>` : ""}</p>
-    <p class="quando">${(estado.perfil?.tipo_acesso === "seguidor")
-      ? "Você está como seguidor. Pra ver o farm, o ranking e o registro, peça o código de membro ao Comando."
-      : minhas.length ? `Permissões da sua patente: ${minhas.map(escapar).join(" · ")}` : "Sua patente não tem permissões administrativas — você registra entregas e acompanha o farm normalmente."}</p>`;
+    <p class="msg-ok" id="ok-meu-id" role="status"></p><p class="msg-erro" id="erro-meu-id" role="alert"></p>`;
   el("registro-resumo").innerHTML = `
     <div class="resumo-numeros">
       <div class="resumo-numero"><span class="valor">${registros.length}</span><span class="legenda">📋 fichas no registro</span></div>
@@ -2040,24 +2033,6 @@ el("btn-limpar-busca")?.addEventListener("click", () => {
 });
 el("registro-busca")?.addEventListener("input", () => renderizarRegistro(estado.perfil?.role === "admin"));
 el("btn-cancelar-registro")?.addEventListener("click", limparFormularioRegistro);
-el("btn-criar-anteriores")?.addEventListener("click", async () => {
-  if (!sb) return;
-  el("erro-registro").textContent = "";
-  el("ok-registro").textContent = "";
-  const usados = new Set(estado.registros.map(r => r.numero));
-  const faltantes = Array.from({ length: 32 }, (_, i) => i + 1).filter(n => !usados.has(n));
-  if (!faltantes.length) { el("ok-registro").textContent = "Os lugares D-001 a D-032 já existem. ✅"; return; }
-  try {
-    await executar(sb.from("registros_membros").insert(faltantes.map(n => ({
-      numero: n,
-      nome: "A identificar",
-      status: "saiu",
-      observacao: "Registro anterior criado para manter a ordem. Edite a ficha quando identificar o jogador."
-    }))).select(), "Criar lugares anteriores");
-  } catch (error) { el("erro-registro").textContent = erroAmigavel(error, "Criar lugares anteriores"); console.error(error); return; }
-  await carregarTudo();
-  el("ok-registro").textContent = `${faltantes.length} ${faltantes.length === 1 ? "lugar anterior criado" : "lugares anteriores criados"}. ✅`;
-});
 el("form-registro")?.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
