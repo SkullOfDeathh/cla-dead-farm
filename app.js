@@ -189,6 +189,16 @@ function dataISO(d) {
   return civilISO(p.ano, p.mes, p.dia);
 }
 
+// Linha de contexto do topo: semana + meta de hoje (uma linha, sem eco de título).
+function atualizarLinhaContexto(semana = semanaAtual()) {
+  const caixa = el("linha-contexto");
+  if (!caixa) return;
+  const meta = estado.metas
+    ? `Meta hoje: ${estado.metas.gasolina}·${estado.metas.sulfur}·${estado.metas.madeira}`
+    : "Sem meta definida";
+  caixa.textContent = `Semana ${semana.textoCurto} · ${meta}`;
+}
+
 function semanaAtual() {
   const dom = domingoCivil(partesCla());
   const sab = new Date(Date.UTC(dom.ano, dom.mes - 1, dom.dia + 6));
@@ -197,7 +207,8 @@ function semanaAtual() {
     inicioData: civilISO(dom.ano, dom.mes, dom.dia),
     inicioISO: instanteCla(dom),
     fimISO: instanteCla(dom, 7),
-    texto: `${fmt(dom.ano, dom.mes, dom.dia)} a ${fmt(sab.getUTCFullYear(), sab.getUTCMonth() + 1, sab.getUTCDate())}`
+    texto: `${fmt(dom.ano, dom.mes, dom.dia)} a ${fmt(sab.getUTCFullYear(), sab.getUTCMonth() + 1, sab.getUTCDate())}`,
+    textoCurto: `${String(dom.dia).padStart(2, "0")}/${String(dom.mes).padStart(2, "0")}–${String(sab.getUTCDate()).padStart(2, "0")}/${String(sab.getUTCMonth() + 1).padStart(2, "0")}`
   };
 }
 
@@ -775,12 +786,11 @@ async function carregarEntregas(semana, admin) {
 }
 
 async function carregarRegistros() {
+  // Ficha só vem pela RPC filtrada por permissão. Sem fallback de leitura
+  // direta: se a RPC falhar, falha fechada (erro), nunca dado cru.
   const { data, error } = await sb.rpc("listar_registros");
-  if (!error && Array.isArray(data)) return data.sort((a, b) => a.numero - b.numero);
-  if (error) console.warn("listar_registros indisponível, usando leitura direta:", error.message);
-  const direto = await sb.from("registros_membros").select("*").order("numero", { ascending: true });
-  if (direto.error) throw direto.error;
-  return direto.data || [];
+  if (error) throw error;
+  return (Array.isArray(data) ? data : []).sort((a, b) => a.numero - b.numero);
 }
 
 async function carregarMetasAnteriores(semana) {
@@ -811,7 +821,7 @@ async function carregarTudo() {
   try {
     estado.perfil = await carregarPerfil();
     const semana = semanaAtual();
-    el("texto-semana").textContent = semana.texto;
+    atualizarLinhaContexto(semana);
     el("texto-usuario").textContent = estado.perfil.display_name;
 
     const ehSeguidor = estado.perfil.tipo_acesso === "seguidor";
@@ -819,6 +829,7 @@ async function carregarTudo() {
     // inicial vazia, sem farm, ranking nem registro. Membro
     // aguarda a aprovação do Comando.
     if (ehSeguidor && estado.perfil.email_confirmado) {
+      el("linha-contexto").textContent = `Semana ${semana.textoCurto}`;
       el("texto-usuario").textContent = `${estado.perfil.display_name} · Seguidor`;
       estado.abasAtuais = [{ id: "painel-inicio", rotulo: "Início", icone: "🏠", grupo: "Clã" }];
       const navSeg = el("abas-app");
@@ -945,35 +956,73 @@ async function carregarTudo() {
 
 // ---------- abas do app ----------
 
+// ---------- registro único de navegação (v56) ----------
+// Uma lista só manda no menu, na barra inferior e nos badges.
+// Ids painel-* nunca mudam; muda rótulo, grupo, ordem e barra.
+// barra: posição por perfil (membro / lideranca / admin); sem barra = só menu.
+// permissao: lista (basta uma). soMembro: some pro admin (que não entrega meta).
+// excecao: painel fora do registro de abas (Início do seguidor).
+const NAVEGACAO = [
+  { id: "painel-ranking", rotulo: "Hoje", rotuloCurto: "Hoje", grupo: "Farm", barra: { membro: 1, lideranca: 1, admin: 1 } },
+  { id: "painel-registrar", rotulo: "Registrar", rotuloCurto: "Registrar", grupo: "Farm", barra: { membro: 2, lideranca: 2 }, soMembro: true },
+  { id: "painel-historico", rotulo: "Minhas entregas", rotuloCurto: "Entregas", grupo: "Farm", barra: { membro: 3, lideranca: 3 }, soMembro: true },
+  { id: "painel-semanas", rotulo: "Semanas anteriores", rotuloCurto: "Semanas", grupo: "Farm" },
+  { id: "painel-registro", rotulo: "Minha ficha", rotuloCurto: "Ficha", grupo: "Clã", badge: "id" },
+  { id: "painel-resumo", rotulo: "Resumo do clã", rotuloCurto: "Resumo", grupo: "Comando", permissao: ["relatorios_ver"] },
+  { id: "painel-lideranca", rotulo: "Liderança", rotuloCurto: "Liderança", grupo: "Comando", barra: { lideranca: 4, admin: 3 }, lideranca: true },
+  { id: "painel-aprovar-entregas", rotulo: "Entregas pendentes", rotuloCurto: "Aprovar", grupo: "Comando", barra: { lideranca: 3, admin: 2 }, permissao: ["farm_aprovar_entregas"], badge: "entregas" },
+  { id: "painel-aprovacoes", rotulo: "Aprovações", rotuloCurto: "Aprovações", grupo: "Comando", permissao: ["aprovacoes_membros"], badge: "cadastros" },
+  { id: "painel-metas", rotulo: "Metas", rotuloCurto: "Metas", grupo: "Comando", permissao: ["farm_metas"] },
+  { id: "painel-lideres", rotulo: "Comando", rotuloCurto: "Comando", grupo: "Comando", permissao: ["farm_oficiais"] },
+  { id: "painel-permissoes", rotulo: "Patentes e permissões", rotuloCurto: "Patentes", grupo: "Comando", permissao: ["permissoes_gerenciar", "patentes_gerenciar"] },
+  { id: "painel-historico-geral", rotulo: "Entregas da semana", rotuloCurto: "Entregas", grupo: "Comando", permissao: ["farm_aprovar_entregas", "relatorios_ver"] },
+  { id: "painel-inicio", rotulo: "Início", rotuloCurto: "Início", grupo: "Clã", excecao: "seguidor" }
+];
+const PAINEIS_EXCECAO = new Set(NAVEGACAO.filter(n => n.excecao).map(n => n.id));
+
+function itemVisivel(item, admin) {
+  if (!item || item.excecao) return false;
+  if (estado.perfil?.tipo_acesso === "seguidor") return false;
+  if (item.soMembro && admin) return false;
+  if (item.lideranca && !ehLideranca()) return false;
+  if (item.permissao && !temAlgumaPermissao(item.permissao)) return false;
+  return true;
+}
+function perfilBarra(admin) {
+  if (admin) return "admin";
+  return ehLideranca() ? "lideranca" : "membro";
+}
+function pendentesEntregasTotal() {
+  return estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
+}
+function rotuloNav(item, admin) {
+  if (item.id === "painel-registro") {
+    return (admin || temPermissao("membros_gerenciar")) ? "Fichas" : "Minha ficha";
+  }
+  if (item.id === "painel-aprovar-entregas") {
+    const n = pendentesEntregasTotal();
+    return n ? `Entregas pendentes (${n})` : "Entregas pendentes";
+  }
+  return item.rotulo;
+}
+
 function montarAbas(admin) {
   // O Comando (admin) recebe e aprova — não entrega meta.
-  // Por isso Registrar e Meu histórico não aparecem pra conta admin.
-  const ehSeguidor = estado.perfil?.tipo_acesso === "seguidor";
-  const abas = [
-    ...(admin || ehSeguidor ? [] : [{ id: "painel-registrar", rotulo: "Registrar", icone: "📝", grupo: "Farm" }]),
-    ...(admin || ehSeguidor ? [] : [{ id: "painel-historico", rotulo: "Meu histórico", icone: "🗂️", grupo: "Farm" }]),
-    { id: "painel-ranking", rotulo: "Ranking", icone: "🏆", grupo: "Farm" },
-    { id: "painel-semanas", rotulo: "Semanas anteriores", icone: "📅", grupo: "Farm" },
-    { id: "painel-registro", rotulo: "Registro oficial", icone: "🎖️", grupo: "Clã" }
-  ];
-  const pendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
-  if (admin || temPermissao("relatorios_ver")) abas.push({ id: "painel-resumo", rotulo: "Resumo do clã", icone: "💀", grupo: "Comando" });
-  if (ehLideranca()) abas.push({ id: "painel-lideranca", rotulo: "Liderança", icone: "🛡️", grupo: "Comando" });
-  if (temPermissao("farm_aprovar_entregas")) abas.push({ id: "painel-aprovar-entregas", rotulo: pendentes ? `Aprovar entregas (${pendentes})` : "Aprovar entregas", icone: "✅", grupo: "Comando" });
-  if (temPermissao("aprovacoes_membros")) abas.push({ id: "painel-aprovacoes", rotulo: "Aprovações", icone: "👥", grupo: "Comando" });
-  if (temPermissao("farm_metas")) abas.push({ id: "painel-metas", rotulo: "Metas", icone: "🎯", grupo: "Comando" });
-  if (temPermissao("farm_oficiais")) abas.push({ id: "painel-lideres", rotulo: "Comando", icone: "👑", grupo: "Comando" });
-  if (temAlgumaPermissao(["permissoes_gerenciar", "patentes_gerenciar"])) abas.push({ id: "painel-permissoes", rotulo: "Patentes e permissões", icone: "🎖️", grupo: "Comando" });
-  if (admin || temAlgumaPermissao(["farm_aprovar_entregas", "relatorios_ver"])) abas.push({ id: "painel-historico-geral", rotulo: "Entregas da semana", icone: "📦", grupo: "Comando" });
+  // Por isso Registrar e Minhas entregas não aparecem pra conta admin.
+  const abas = NAVEGACAO.filter(item => itemVisivel(item, admin))
+    .map(item => ({ id: item.id, rotulo: rotuloNav(item, admin), grupo: item.grupo, badge: item.badge || "" }));
   const nav = el("abas-app");
   nav.innerHTML = "";
   // Reabre na aba onde a pessoa estava (não volta pra inicial ao salvar).
   // O painel que está visível na tela manda: é a prova mais confiável
   // de onde a pessoa está, mesmo se o navegador esqueceu o resto.
+  // Editando uma entrega, o formulário manda: ninguém perde o que digitou.
   const painelVisivel = document.querySelector(".painel:not(.oculto)")?.id || "";
-  const abaInicial = abas.some(a => a.id === painelVisivel)
-    ? painelVisivel
-    : abas.some(a => a.id === abaAtiva) ? abaAtiva : abas[0].id;
+  const abaInicial = estado.editandoId
+    ? "painel-registrar"
+    : abas.some(a => a.id === painelVisivel)
+      ? painelVisivel
+      : abas.some(a => a.id === abaAtiva) ? abaAtiva : abas[0].id;
   lembrarAba(abaInicial);
   let grupoAtual = "";
   abas.forEach((aba) => {
@@ -1009,7 +1058,7 @@ function montarAbas(admin) {
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   el(abaInicial).classList.remove("oculto");
   const abaAtual = abas.find(a => a.id === abaInicial);
-  el("secao-atual").textContent = abaAtual ? abaAtual.rotulo : "";
+  el("secao-atual").textContent = estado.editandoId ? "Editar entrega" : abaAtual ? abaAtual.rotulo : "";
   atualizarBadge(admin);
 }
 
@@ -1039,22 +1088,22 @@ function iconeMenu(aba) {
 function montarBarraInferior(admin) {
   const barra = el("barra-inferior");
   const ehSeguidor = estado.perfil?.tipo_acesso === "seguidor";
-  if (ehSeguidor) { barra.classList.add("oculto"); return; }
-  const svgBarra = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-  const itens = [
-    { painel: "painel-ranking", rotulo: "Início", icone: svgBarra('<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M9.5 19.5v-5h5v5"/>') },
-    ...(admin ? [] : [{ painel: "painel-registrar", rotulo: "Registrar", icone: svgBarra('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>') }]),
-    ...(ehLideranca() ? [{ painel: "painel-lideranca", rotulo: "Liderança", icone: svgBarra('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>') }] : []),
-    { painel: "painel-registro", rotulo: "Registro", icone: svgBarra('<circle cx="12" cy="14" r="5"/><path d="M12 11.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 13.6l2-.3z" fill="currentColor" stroke="none"/><path d="M8.5 3.5 12 9l3.5-5.5"/>') },
-    { painel: "", rotulo: "Mais", icone: svgBarra('<path d="M4 7h16M4 12h16M4 17h16"/>'), mais: true }
-  ];
+  if (ehSeguidor) { barra.classList.add("oculto"); barra.innerHTML = ""; return; }
+  const perfil = perfilBarra(admin);
+  const itens = NAVEGACAO
+    .filter(item => item.barra?.[perfil] && itemVisivel(item, admin))
+    // Liderança com Aprovar na barra não precisa de Entregas no mesmo slot.
+    .filter(item => !(perfil === "lideranca" && item.id === "painel-historico" && temPermissao("farm_aprovar_entregas")))
+    .sort((a, b) => a.barra[perfil] - b.barra[perfil])
+    .map(item => ({ painel: item.id, rotulo: item.rotuloCurto, icone: iconeMenu(item), badge: item.badge || "" }));
+  itens.push({ painel: "", rotulo: "Mais", icone: svgMenu('<path d="M4 7h16M4 12h16M4 17h16"/>'), badge: "mais", mais: true });
   barra.innerHTML = "";
   for (const item of itens) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "barra-item";
     btn.dataset.painel = item.painel;
-    btn.innerHTML = `<span class="barra-icone">${item.icone}</span><span>${item.rotulo}</span>${item.mais ? `<span id="barra-badge" class="barra-badge oculto"></span>` : ""}`;
+    btn.innerHTML = `<span class="barra-icone">${item.icone}</span><span>${escapar(item.rotulo)}</span>${item.badge ? `<span class="barra-badge oculto" data-badge-barra="${item.badge}"></span>` : ""}`;
     btn.addEventListener("click", async () => {
       if (item.mais) { abrirMenu(); return; }
       mostrarPainel(item.painel);
@@ -1072,29 +1121,55 @@ function sincronizarBarraInferior(id) {
   });
 }
 
+function renderizarCardFaltaId() {
+  const caixa = el("card-falta-id");
+  if (!caixa) return;
+  const faltaId = estado.perfil?.role !== "admin" && estado.perfil?.tipo_acesso !== "seguidor"
+    && estado.perfil?.approved && !(estado.perfil?.id_oxide || "").trim();
+  caixa.innerHTML = faltaId
+    ? `<div class="cartao cartao-discreto card-falta-id">
+        <p><strong>Falta seu ID no Oxide</strong> — sem ele sua carteirinha não aparece. O ID fica no seu perfil dentro do jogo.</p>
+        <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registro">Salvar meu ID</button></div>
+      </div>`
+    : "";
+}
+
 function renderizarBento(linhas) {
+  renderizarCardFaltaId();
   const caixa = el("bento-semana");
   if (!caixa) return;
   const admin = estado.perfil?.role === "admin";
   const metas = estado.metas;
   const eventoHoje = Boolean(diaSemFarmHoje());
   if (admin) {
-    const pendEntregas = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
+    const pendEntregas = pendentesEntregasTotal();
     const pendCadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length;
     const ativos = linhas.length;
-    const media = metas && ativos ? Math.round(linhas.reduce((s, l) => s + l.prog.pct, 0) / ativos) : 0;
     const fecharamHoje = linhas.filter(l => l.prog.status === "completo").length;
+    const pctFecharam = ativos ? Math.round((fecharamHoje / ativos) * 100) : 0;
+    const media = metas && ativos ? Math.round(linhas.reduce((s, l) => s + l.prog.pct, 0) / ativos) : 0;
+    // Travando = quem ainda não fechou e está em risco pelo ritmo do dia.
+    const ritmo = estado.ritmoLideranca || [];
+    const travando = ritmo.length
+      ? ritmo.filter(l => !l.fechou_hoje && ["vermelho", "amarelo"].includes(l.risco_geral)).length
+      : linhas.filter(l => metas && l.prog.status !== "completo").length;
+    const pendentesTodas = [...estado.todasEntregas, ...(estado.pendentesAntigas || [])].filter(e => statusEntrega(e) === "pendente");
+    const maisAntigaH = pendentesTodas.length
+      ? Math.max(0, Math.floor((Date.now() - Math.min(...pendentesTodas.map(e => new Date(e.created_at).getTime()))) / 3600000))
+      : null;
     caixa.innerHTML = `
       <div class="bento">
         <div class="cartao cartao-destaque bento-heroi">
-          <span class="anel ${media >= 100 ? "status-completo" : media > 0 ? "status-andamento" : "status-nao-iniciou"}" style="--pct:${Math.min(100, media)}" role="img" aria-label="${media}% da meta de hoje do clã"><span class="anel-centro">${media}%</span></span>
+          <span class="anel ${fecharamHoje >= ativos && ativos ? "status-completo" : fecharamHoje ? "status-andamento" : "status-nao-iniciou"}" style="--pct:${pctFecharam}" role="img" aria-label="${fecharamHoje} de ${ativos} fecharam hoje"><span class="anel-centro">${fecharamHoje}/${ativos}</span></span>
           <div class="bento-heroi-textos">
             <p class="rotulo">Hoje no clã</p>
-            <p class="bento-falta">${metas ? `Meta diária: ${RECURSOS.map(r => `${r.svg} ${metas[r.chave]}`).join(" · ")} por membro/dia · ${ativos} no farm` : "Sem meta diária definida nesta semana."}${eventoHoje ? " · 🎉 hoje é dia de evento" : ""}</p>
+            <p class="bento-falta">Fecharam hoje ${fecharamHoje}/${ativos} · ${travando} travando o fechamento${maisAntigaH !== null ? ` · pendente mais antiga há ${maisAntigaH}h` : ""}</p>
+            <p class="bento-falta">${metas ? `Meta diária: ${RECURSOS.map(r => `${r.svg} ${metas[r.chave]}`).join(" · ")} por membro/dia` : "Sem meta diária definida nesta semana."}${eventoHoje ? " · 🎉 hoje é dia de evento" : ""}</p>
+            ${metas && ativos ? `<details class="bento-media"><summary>Média do clã hoje: ${media}%</summary><p class="dica">A média mistura quem fechou com quem nem começou — quem decide é o "travando" acima e a Liderança.</p></details>` : ""}
           </div>
         </div>
-        <div class="cartao bento-mini"><span class="bento-numero">${fecharamHoje}/${ativos}</span><span class="bento-legenda">fecharam hoje</span></div>
-        <div class="cartao bento-mini"><span class="bento-numero">${pendEntregas + pendCadastros}</span><span class="bento-legenda">pendências do Comando</span></div>
+        <button type="button" class="cartao cartao-discreto bento-mini bento-tocavel" data-ir-painel="painel-aprovar-entregas"><span class="bento-numero">${pendEntregas}</span><span class="bento-legenda">entregas pendentes ›</span></button>
+        <button type="button" class="cartao cartao-discreto bento-mini bento-tocavel" data-ir-painel="painel-aprovacoes"><span class="bento-numero">${pendCadastros}</span><span class="bento-legenda">cadastros pra aprovar ›</span></button>
       </div>`;
     return;
   }
@@ -1115,16 +1190,25 @@ function renderizarBento(linhas) {
           <p class="bento-falta">${eventoHoje ? "🎉 Hoje é dia de evento — meta não obrigatória." : faltaTexto}</p>
         </div>
       </div>
-      <div class="cartao bento-mini"><span class="bento-numero">${posicao ? posicao + "º" : "—"}</span><span class="bento-legenda">sua posição hoje</span></div>
-      <div class="cartao bento-mini"><span class="bento-numero">${eu ? `${eu.dias_fechados || 0}/${eu.dias_farm_decorridos || 0}` : "—"}</span><span class="bento-legenda">dias fechados na semana</span></div>
+      <div class="cartao cartao-discreto bento-mini"><span class="bento-numero">${posicao ? posicao + "º" : "—"}</span><span class="bento-legenda">sua posição hoje</span></div>
+      <div class="cartao cartao-discreto bento-mini"><span class="bento-numero">${eu ? `${eu.dias_fechados || 0}/${eu.dias_farm_decorridos || 0}` : "—"}</span><span class="bento-legenda">dias fechados na semana</span></div>
     </div>`;
 }
 
 // Mostra um painel e marca a aba correspondente no menu.
 function mostrarPainel(id) {
+  const painel = typeof id === "string" ? el(id) : null;
+  // Id inexistente não quebra nada: ignora em silêncio.
+  if (!painel || !painel.classList.contains("painel")) return;
+  const admin = estado.perfil?.role === "admin";
+  const item = NAVEGACAO.find(n => n.id === id);
+  // Exceções declaradas: Início do seguidor e o formulário durante uma edição.
+  const permitido = !item || PAINEIS_EXCECAO.has(id) || itemVisivel(item, admin)
+    || (id === "painel-registrar" && Boolean(estado.editandoId));
+  if (!permitido) return;
   lembrarAba(id);
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
-  el(id).classList.remove("oculto");
+  painel.classList.remove("oculto");
   const itens = el("abas-app").querySelectorAll(".menu-item");
   estado.abasAtuais.forEach((aba, i) => {
     if (itens[i]) itens[i].classList.toggle("ativa", aba.id === id);
@@ -1133,7 +1217,7 @@ function mostrarPainel(id) {
   const aba = estado.abasAtuais.find(a => a.id === id);
   el("secao-atual").textContent = aba
     ? aba.rotulo
-    : id === "painel-registrar" ? "✏️ Editar entrega" : "";
+    : id === "painel-registrar" ? "Editar entrega" : "";
 }
 
 // Bolinha no ☰ com o total de pendências do Comando
@@ -1146,17 +1230,31 @@ function atualizarBadge(admin) {
   const total = entregasPendentes + cadastrosPendentes;
   badge.textContent = total > 99 ? "99+" : String(total);
   badge.classList.toggle("oculto", total === 0);
-  const barraBadge = el("barra-badge");
-  if (barraBadge) {
-    barraBadge.textContent = total > 99 ? "99+" : String(total);
-    barraBadge.classList.toggle("oculto", total === 0);
-  }
+  // Badge por tarefa: cada item da barra carrega a sua; "Mais" soma o resto
+  // (cadastros pendentes + ID faltando) e some quando zera.
+  const faltaId = estado.perfil?.role !== "admin" && estado.perfil?.tipo_acesso !== "seguidor"
+    && estado.perfil?.approved && !(estado.perfil?.id_oxide || "").trim();
+  const porBadge = {
+    entregas: entregasPendentes,
+    cadastros: cadastrosPendentes,
+    id: faltaId ? 1 : 0,
+    mais: cadastrosPendentes + (faltaId ? 1 : 0)
+  };
+  document.querySelectorAll("[data-badge-barra]").forEach(b => {
+    const n = porBadge[b.dataset.badgeBarra] || 0;
+    b.textContent = b.dataset.badgeBarra === "mais" && faltaId && !cadastrosPendentes ? "!" : n > 99 ? "99+" : String(n);
+    b.classList.toggle("oculto", n === 0);
+  });
   el("btn-menu").setAttribute("aria-label", total ? `Abrir menu (${total} ${total === 1 ? "pendência" : "pendências"})` : "Abrir menu");
   // Bolinha em cada aba do menu, pra saber onde está a novidade.
-  const porAba = { "painel-aprovacoes": cadastrosPendentes, "painel-aprovar-entregas": entregasPendentes };
+  // Deriva do registro: badge da aba -> contagem da tarefa.
+  const porAba = {};
+  for (const item of NAVEGACAO) {
+    if (item.badge) porAba[item.id] = porBadge[item.badge] || 0;
+  }
   document.querySelectorAll(".menu-item-badge").forEach(b => {
     const n = porAba[b.dataset.aba] || 0;
-    b.textContent = n > 99 ? "99+" : String(n);
+    b.textContent = b.dataset.aba === "painel-registro" && n ? "!" : n > 99 ? "99+" : String(n);
     b.classList.toggle("oculto", n === 0);
   });
 }
@@ -1199,6 +1297,8 @@ function rotuloSemanaDe(iso) {
   return `${String(dom.dia).padStart(2, "0")}/${String(dom.mes).padStart(2, "0")}`;
 }
 function fichaIncompleta(r) {
+  // Ficha pública (mascarada) não é "incompleta": campo oculto não é campo faltando.
+  if (r.completa === false) return false;
   if (!["ativo", "aprovado", "em_teste"].includes(r.status)) return false;
   if ((r.nome || "").trim() === "A identificar") return false;
   return !(r.id_oxide || "").trim() || r.idade == null || !(r.nivel_oxide || "").trim();
@@ -1222,19 +1322,19 @@ function oficialSemConta(lider) {
 function pendenciasComando() {
   const itens = [];
   const entregas = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
-  if (entregas) itens.push({ texto: `⏳ ${entregas} ${entregas === 1 ? "entrega" : "entregas"} aguardando aprovação`, painel: "painel-aprovar-entregas" });
+  if (entregas) itens.push({ texto: `⏳ ${entregas} ${entregas === 1 ? "entrega" : "entregas"} aguardando aprovação`, painel: "painel-aprovar-entregas", permissao: "farm_aprovar_entregas" });
   const cadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor").length;
-  if (cadastros) itens.push({ texto: `👥 ${cadastros} ${cadastros === 1 ? "cadastro" : "cadastros"} aguardando aprovação`, painel: "painel-aprovacoes" });
-  if (!estado.metas) itens.push({ texto: "🎯 Meta diária não definida", painel: "painel-metas" });
+  if (cadastros) itens.push({ texto: `👥 ${cadastros} ${cadastros === 1 ? "cadastro" : "cadastros"} aguardando aprovação`, painel: "painel-aprovacoes", permissao: "aprovacoes_membros" });
+  if (!estado.metas) itens.push({ texto: "🎯 Meta diária não definida", painel: "painel-metas", permissao: "farm_metas" });
   const semId = estado.registros.filter(fichaIncompleta).length;
-  if (semId) itens.push({ texto: `🪪 ${semId} ${semId === 1 ? "ficha incompleta" : "fichas incompletas"} (falta ID, idade ou nível)`, painel: "painel-registro" });
+  if (semId) itens.push({ texto: `🪪 ${semId} ${semId === 1 ? "ficha incompleta" : "fichas incompletas"} (falta ID, idade ou nível)`, painel: "painel-registro", permissao: "membros_gerenciar" });
   const testes = estado.registros.filter(testeVencendo).length;
-  if (testes) itens.push({ texto: `🟨 ${testes} ${testes === 1 ? "teste vencendo ou vencido" : "testes vencendo ou vencidos"}`, painel: "painel-registro" });
+  if (testes) itens.push({ texto: `🟨 ${testes} ${testes === 1 ? "teste vencendo ou vencido" : "testes vencendo ou vencidos"}`, painel: "painel-registro", permissao: "membros_gerenciar" });
   const oficiais = estado.lideres.filter(oficialSemConta).length;
-  if (oficiais) itens.push({ texto: `👑 ${oficiais} ${oficiais === 1 ? "oficial" : "oficiais"} do Comando sem conta de membro`, painel: "painel-lideres" });
+  if (oficiais) itens.push({ texto: `👑 ${oficiais} ${oficiais === 1 ? "oficial" : "oficiais"} do Comando sem conta de membro`, painel: "painel-lideres", permissao: "farm_oficiais" });
   const seteDias = Date.now() - 7 * 86400000;
   const idsAlterados = estado.todosPerfis.filter(p => p.id_alterado_em && new Date(p.id_alterado_em).getTime() > seteDias).length;
-  if (idsAlterados) itens.push({ texto: `🔁 ${idsAlterados} ${idsAlterados === 1 ? "ID no Oxide alterado" : "IDs no Oxide alterados"} esta semana`, painel: "painel-registro" });
+  if (idsAlterados) itens.push({ texto: `🔁 ${idsAlterados} ${idsAlterados === 1 ? "ID no Oxide alterado" : "IDs no Oxide alterados"} esta semana`, painel: "painel-registro", permissao: "membros_gerenciar" });
   return itens;
 }
 function renderizarPendenciasComando() {
@@ -1242,7 +1342,7 @@ function renderizarPendenciasComando() {
   if (!caixa) return;
   const gestao = estado.perfil?.role === "admin" || temAlgumaPermissao(["membros_gerenciar", "aprovacoes_membros", "relatorios_ver", "farm_aprovar_entregas", "membros_patentes", "farm_metas", "farm_oficiais"]);
   if (!gestao) { caixa.innerHTML = ""; return; }
-  const itens = pendenciasComando();
+  const itens = pendenciasComando().filter(i => !i.permissao || temPermissao(i.permissao));
   if (!itens.length) { caixa.innerHTML = `<p class="dica">✅ Nada pendente pro Comando agora.</p>`; return; }
   const linha = (i) => `<button type="button" class="pendencia-item" data-ir-painel="${i.painel}">${escapar(i.texto)} <span>›</span></button>`;
   caixa.innerHTML = `<h3 class="subtitulo-secao">Pendências do Comando</h3>
@@ -1479,9 +1579,9 @@ function janelaCobranca() {
   const a = agoraCla();
   const h = a.hora + a.minuto / 60;
   if (diaSemFarmHoje()) return { ativa: false, evento: true, proxima: "amanhã 19h" };
-  if (h >= 22) return { ativa: true, tipo: "ultima", rotulo: "hoje 22h" };
-  if (h >= 20) return { ativa: true, tipo: "firme", rotulo: "hoje 20h" };
-  if (h >= 19) return { ativa: true, tipo: "leve", rotulo: "hoje 19h" };
+  if (h >= 22) return { ativa: true, tipo: "ultima", rotulo: "22h · última" };
+  if (h >= 20) return { ativa: true, tipo: "firme", rotulo: "20h · firme" };
+  if (h >= 19) return { ativa: true, tipo: "leve", rotulo: "19h · leve" };
   return { ativa: false, proxima: "hoje 19h" };
 }
 
@@ -1555,12 +1655,12 @@ function renderizarLideranca() {
   // 1) Ritmo de hoje
   if (!estado.metas) {
     caixaRitmo.innerHTML = `<p class="vazio">Meta diária ainda não definida — sem meta, não tem ritmo pra medir.</p>
-      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>`;
+      ${temPermissao("farm_metas") ? `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>` : ""}`;
   } else if (!linhas.length) {
     caixaRitmo.innerHTML = `<p class="vazio">Nenhum membro ativo pra medir ainda.</p>`;
   } else {
     caixaRitmo.innerHTML = `
-      <p class="dica">Hoje · ${linhas[0].dias_decorridos} de ${linhas[0].dias_farm_total} dias de farm decorridos na semana${linhas[0].evento_hoje ? " · hoje é dia de evento 🎉" : ""} · a meta zera à meia-noite</p>
+      <p class="dica">Hoje · ${linhas[0].dias_decorridos} de ${linhas[0].dias_farm_total} dias de farm decorridos na semana${linhas[0].evento_hoje ? " · hoje é dia de evento 🎉" : ""}</p>
       ${linhas.map(l => `
         <div class="lideranca-membro">
           <div class="lideranca-membro-topo">
@@ -1646,7 +1746,7 @@ function renderizarLideranca() {
   const cartoes = [];
   if (!estado.metas) {
     cartoes.push(`<div class="lideranca-membro"><p class="dica">🎯 <strong>Meta diária não definida.</strong> Define em Metas pra o ritmo aparecer.</p>
-      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div></div>`);
+      ${temPermissao("farm_metas") ? `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>` : ""}</div>`);
   }
   const fichasPendentes = (estado.registros || []).filter(r =>
     ["ativo", "aprovado", "em_teste"].includes(r.status)
@@ -1699,6 +1799,13 @@ function renderizarTudo(admin) {
     ? `<option value="">Escolhe o Comando…</option>` +
       estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
     : `<option value="">Nenhum Comando cadastrado ainda</option>`;
+  if (liderSelecionado && ![...seletorLider.options].some(o => o.value === liderSelecionado)) {
+    const opcao = document.createElement("option");
+    opcao.value = liderSelecionado;
+    opcao.textContent = liderSelecionado;
+    opcao.dataset.cargo = "COMANDO";
+    seletorLider.appendChild(opcao);
+  }
   if (liderSelecionado) seletorLider.value = liderSelecionado;
 
   // Meu progresso de HOJE (só aprovadas de hoje contam; a meta zera à meia-noite)
@@ -1707,7 +1814,7 @@ function renderizarTudo(admin) {
   const meuPendente = meuResumo.pendenteHoje;
   const temPendente = meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira > 0;
   const meuProg = progressoDe(meuTotal, estado.metas);
-  const linhaDias = `<p class="dica">📅 Dias fechados nesta semana: <strong>${meuResumo.diasFechados} de ${meuResumo.diasFarmDecorridos}</strong> dias de farm até hoje · a meta zera à meia-noite</p>`;
+  const linhaDias = `<p class="dica">📅 Dias fechados nesta semana: <strong>${meuResumo.diasFechados} de ${meuResumo.diasFarmDecorridos}</strong> dias de farm até hoje.</p>`;
   el("meu-progresso").innerHTML = (eventoHoje
       ? `<p class="vazio">🎉 Hoje é dia de evento — a meta de hoje não é obrigatória.</p>` + htmlEntregueSimples(meuTotal)
       : htmlProgresso(meuTotal, estado.metas, meuPendente)) +
@@ -1816,7 +1923,7 @@ function renderizarTudo(admin) {
       <br>👀 <strong>${seguidores.length}</strong> ${seguidores.length === 1 ? "seguidor" : "seguidores"} acompanhando o clã.
       ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> ${entregasPendentes.length === 1 ? "entrega" : "entregas"} aguardando sua aprovação (aba Aprovar entregas).` : ""}
       ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> ${pendentes.length === 1 ? "cadastro" : "cadastros"} aguardando aprovação.` : ""}
-      ${estado.metas ? "" : `<br>⚠️ A meta diária desta semana ainda não foi definida. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta diária da semana passada</button>` : ""}`}
+      ${estado.metas ? "" : `<br>⚠️ A meta diária desta semana ainda não foi definida.${temPermissao("farm_metas") ? ` <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta diária da semana passada</button>` : ""}` : ""}`}
     </p>
     ${porLider.size ? `
     <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
@@ -1978,14 +2085,20 @@ function renderizarTudo(admin) {
         </li>`).join("")}</ul>`
     : `<p class="vazio">Nenhum seguidor ainda.</p>`;
 
-  el("lista-codigos-entrada").innerHTML = estado.codigosEntrada.length
+  // Códigos só pra quem gerencia membros — mesmo gate do carregamento.
+  const podeCodigos = temPermissao("membros_gerenciar");
+  el("cartao-codigos-entrada")?.classList.toggle("oculto", !podeCodigos);
+  const codigosVisiveis = estado.codigosVisiveis || new Set();
+  const mascararCodigo = (codigo) => `${String(codigo).slice(0, 5)}••••`;
+  el("lista-codigos-entrada").innerHTML = !podeCodigos ? "" : estado.codigosEntrada.length
     ? `<ul class="lista">${estado.codigosEntrada.map(c => `
         <li>
           <div>
-            <span class="quem">🔑 ${escapar(c.codigo)}</span> <span class="status ${c.ativo ? "status-completo" : "status-rejeitada"}">${c.ativo ? "Ativo" : "Desativado"}</span><br>
+            <span class="quem">🔑 ${escapar(codigosVisiveis.has(c.id) ? c.codigo : mascararCodigo(c.codigo))}</span> <span class="status ${c.ativo ? "status-completo" : "status-rejeitada"}">${c.ativo ? "Ativo" : "Desativado"}</span><br>
             <span class="quando">${escapar(c.descricao || "")} · ${c.usos} ${c.usos === 1 ? "uso" : "usos"}${c.usos_max ? ` de ${c.usos_max}` : ""}${c.expira_em ? ` · expira em ${formatarDataHora(c.expira_em)}` : ""}</span>
           </div>
           <div class="acoes">
+            <button type="button" class="btn btn-mini btn-secundario" data-mostrar-codigo="${c.id}">${codigosVisiveis.has(c.id) ? "Ocultar" : "Mostrar"}</button>
             <button type="button" class="btn btn-mini btn-secundario" data-copiar-codigo="${escapar(c.codigo)}">Copiar</button>
             <button type="button" class="btn btn-mini ${c.ativo ? "btn-remover" : "btn-aprovar"}" data-alternar-codigo="${c.id}">${c.ativo ? "Desativar" : "Ativar"}</button>
             <button type="button" class="btn btn-mini btn-reprovar" data-excluir-codigo="${c.id}">Excluir</button>
@@ -2002,6 +2115,10 @@ function renderizarTudo(admin) {
       ? `Meta diária da semana de ${estado.metasAnteriores.week_start.split("-").reverse().join("/")}: ⛽ ${estado.metasAnteriores.gasolina} · 🧪 ${estado.metasAnteriores.sulfur} · 🪵 ${estado.metasAnteriores.madeira} por dia${estado.metas ? "" : " (ainda não salva nesta semana)"}`
       : "";
   }
+  const podeMetas = temPermissao("farm_metas");
+  ["meta-gasolina", "meta-sulfur", "meta-madeira"].forEach(id => { el(id).disabled = !podeMetas; });
+  document.querySelector('#form-metas button[type="submit"]')?.toggleAttribute("disabled", !podeMetas);
+  if (btnRepetir) btnRepetir.disabled = !podeMetas;
   el("meta-gasolina").value = estado.metas?.gasolina ?? 0;
   el("meta-sulfur").value = estado.metas?.sulfur ?? 0;
   el("meta-madeira").value = estado.metas?.madeira ?? 0;
@@ -2101,6 +2218,17 @@ function carteirinhaHTML(r) {
     <div class="carteirinha-rodape">SKULL OF DEATH · FARM COM DISCIPLINA</div>
   </div>`;
 }
+// Mini-carteirinha pública: o que o membro comum vê da ficha dos outros
+// (código, nick, selo de patente, status). Nada sensível.
+function miniCarteirinhaHTML(r) {
+  const patente = patentePorId(r.patente_id)?.nome || "";
+  return `<div class="mini-carteirinha" aria-label="Ficha pública ${escapar(r.codigo)}">
+    <span class="codigo-badge">${escapar(r.codigo)}</span>
+    <span class="quem">${escapar(nomeExibicaoRegistro(r))}</span>
+    ${patente ? seloCargo(patente) : ""}
+    <span class="status ${classeStatusRegistro(r.status)}">${rotuloStatusRegistro(r.status)}</span>
+  </div>`;
+}
 function gerarCanvasCarteirinha(r) {
   const canvas = document.createElement("canvas");
   canvas.width = 1200; canvas.height = 760;
@@ -2188,13 +2316,13 @@ function renderizarRegistro(admin) {
   const identificar = registros.filter(r => r.nome === "A identificar").length;
   // Meu registro: a ficha é ligada ao ID no Oxide (única coisa que não muda nunca), não ao nick nem à conta.
   const meuIdOxide = normalizarNick(estado.perfil?.id_oxide);
-  const meuRegistro = admin ? null : (registros.find(r => meuIdOxide && normalizarNick(r.id_oxide) === meuIdOxide) || null);
+  const meuRegistro = admin ? null : (registros.find(r => r.completa !== false && meuIdOxide && normalizarNick(r.id_oxide) === meuIdOxide) || null);
   const minhaPatente = patentePorId(estado.perfil?.patente_id);
   const minhas = admin
     ? ["Acesso total do Comando (conta geral)"]
     : estado.permissoesCatalogo.filter(p => estado.minhasPermissoes.has(p.chave)).map(p => p.rotulo);
   el("minhas-permissoes").innerHTML = admin ? "" : `
-    <h3 class="subtitulo-secao">Meu registro</h3>
+    <h3 class="subtitulo-secao">Minha ficha</h3>
     ${meuRegistro
         ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button>`
         : meuIdOxide
@@ -2218,7 +2346,7 @@ function renderizarRegistro(admin) {
     if (filtro === "incompletas") { if (!fichaIncompleta(r)) return false; }
     else if (filtro !== "todos" && (filtro === "identificar" ? r.nome !== "A identificar" : r.status !== filtro)) return false;
     if (!busca) return true;
-    const texto = normalizarNick(`${r.codigo} ${r.numero} ${r.nome} ${r.nick_oxide || ""} ${r.id_oxide || ""}`);
+    const texto = normalizarNick(`${r.codigo} ${r.numero} ${r.nome} ${r.nick_oxide || ""} ${r.completa === false ? "" : r.id_oxide || ""}`);
     return texto.includes(busca);
   });
   const contador = el("registro-contador");
@@ -2234,7 +2362,7 @@ function renderizarRegistro(admin) {
           ${prazoTeste(r) ? `<span class="quando">⏳ ${escapar(prazoTeste(r))}</span>` : ""}
         </summary>
         <div class="ficha-registro">
-          ${carteirinhaHTML(r)}
+          ${r.completa === false ? miniCarteirinhaHTML(r) : carteirinhaHTML(r)}
         </div>
         <div class="acoes">
           ${(podeGerenciar || (meuRegistro && r.id === meuRegistro.id)) ? `<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${r.id}">🪪 Baixar carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${r.id}">📤 Compartilhar</button>` : ""}
@@ -2477,6 +2605,7 @@ el("form-nova-patente")?.addEventListener("submit", async (ev) => {
 // ---------- ranking de hoje ----------
 
 function renderizarRanking() {
+  renderizarCardFaltaId();
   const caixa = el("ranking-semana");
   const ehSeguidor = estado.perfil?.tipo_acesso === "seguidor";
   if (estado.rankingErro && !estado.ranking.length) {
@@ -2780,7 +2909,6 @@ el("form-entrega").addEventListener("submit", async (ev) => {
     return;
   }
   const eraEdicao = Boolean(estado.editandoId);
-  const origem = estado.origemEdicao;
   const admin = estado.perfil?.role === "admin";
   sairModoEdicao();
   el("ent-gasolina").value = "";
@@ -2796,7 +2924,7 @@ el("form-entrega").addEventListener("submit", async (ev) => {
     : "";
   const cartao = el("cartao-confirmacao");
   if (eraEdicao) {
-    mostrarPainel(origem);
+    voltarDaEdicao();
     el("ok-entrega").textContent = admin
       ? "Alterações salvas! ✅"
       : "Alterações salvas! ⏳ A entrega voltou pra aprovação do Comando.";
@@ -2822,9 +2950,23 @@ function sairModoEdicao() {
   el("editando-aviso").textContent = "";
 }
 
+// Contrato de edição: só estas telas lançam edição, e a volta é validada.
+const ORIGENS_EDICAO = new Set(["painel-historico", "painel-historico-geral", "painel-aprovar-entregas"]);
+function origemEdicaoValida(origem) {
+  const admin = estado.perfil?.role === "admin";
+  if (ORIGENS_EDICAO.has(origem)) {
+    const item = NAVEGACAO.find(n => n.id === origem);
+    if (item && itemVisivel(item, admin)) return origem;
+  }
+  return admin ? "painel-historico-geral" : "painel-historico";
+}
+function voltarDaEdicao() {
+  mostrarPainel(origemEdicaoValida(estado.origemEdicao));
+}
+
 function entrarModoEdicao(entrega, origem) {
   estado.editandoId = entrega.id;
-  estado.origemEdicao = origem;
+  estado.origemEdicao = origemEdicaoValida(origem);
   el("ent-gasolina").value = entrega.gasolina || "";
   el("ent-sulfur").value = entrega.sulfur || "";
   el("ent-madeira").value = entrega.madeira || "";
@@ -2854,7 +2996,6 @@ function entrarModoEdicao(entrega, origem) {
 }
 
 el("btn-cancelar-edicao").addEventListener("click", () => {
-  const origem = estado.origemEdicao;
   sairModoEdicao();
   el("ent-gasolina").value = "";
   el("ent-sulfur").value = "";
@@ -2862,7 +3003,7 @@ el("btn-cancelar-edicao").addEventListener("click", () => {
   el("ent-observacao").value = "";
   el("erro-entrega").textContent = "";
   atualizarConfirmacaoEntrega();
-  mostrarPainel(origem);
+  voltarDaEdicao();
 });
 
 el("form-lider").addEventListener("submit", async (ev) => {
@@ -2961,6 +3102,9 @@ el("form-dia-sem-farm").addEventListener("submit", async (ev) => {
 
 async function repetirMeta() {
   if (!sb || !estado.metasAnteriores) return;
+  if (!temPermissao("farm_metas")) { avisarErro(new Error("Sem permissão pra definir metas."), "Repetir meta"); return; }
+  const m = estado.metasAnteriores;
+  if (!confirm(`Repetir a meta diária da semana passada (⛽ ${m.gasolina || 0} · 🧪 ${m.sulfur || 0} · 🪵 ${m.madeira || 0} por dia)?`)) return;
   const semana = semanaAtual();
   try {
     await executar(sb.from("weekly_goals").upsert({
@@ -2979,6 +3123,7 @@ el("btn-repetir-meta")?.addEventListener("click", repetirMeta);
 el("form-metas").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
+  if (!temPermissao("farm_metas")) { el("erro-metas").textContent = "Sem permissão pra definir metas."; return; }
   el("erro-metas").textContent = "";
   el("ok-metas").textContent = "";
   const semana = semanaAtual();
@@ -3025,6 +3170,12 @@ document.addEventListener("change", async (ev) => {
     const patenteId = sel.dataset.permissaoPatente;
     const chave = sel.dataset.permissaoChave;
     const permitido = sel.checked;
+    const patenteAlvo = patentePorId(patenteId);
+    const rotuloPermissao = estado.permissoesCatalogo.find(p => p.chave === chave)?.rotulo || chave;
+    if (!confirm(`${permitido ? "Liberar" : "Bloquear"} "${rotuloPermissao}" pra patente ${patenteAlvo?.nome || ""}? Vale na hora pra todos dessa patente.`)) {
+      sel.checked = !permitido;
+      return;
+    }
     sel.disabled = true;
     try {
       await executar(sb.from("patente_permissoes").upsert({ patente_id: patenteId, permissao_chave: chave, permitido }, { onConflict: "patente_id,permissao_chave" }).select(), "Alterar permissão");
@@ -3056,6 +3207,10 @@ document.addEventListener("change", async (ev) => {
     const id = sel.dataset.statusRegistro;
     const registro = estado.registros.find(r => String(r.id) === id);
     const anterior = registro?.status || "";
+    if (registro && sel.value !== anterior && !confirm(`Mudar o status da ficha ${registro.codigo} (${nomeExibicaoRegistro(registro)}) de ${rotuloStatusRegistro(anterior)} pra ${rotuloStatusRegistro(sel.value)}?`)) {
+      sel.value = anterior;
+      return;
+    }
     sel.disabled = true;
     try {
       await executar(sb.from("registros_membros").update({ status: sel.value }).eq("id", id).select(), "Alterar status");
@@ -3070,6 +3225,10 @@ document.addEventListener("change", async (ev) => {
     const novo = sel.value || null;
     const membro = estado.todosPerfis.find(p => String(p.id) === id);
     const anterior = membro?.patente_id || "";
+    if (membro && novo !== anterior && !confirm(`Mudar a patente de ${membro.display_name} pra ${patentePorId(novo)?.nome || "sem patente"}? O acesso dele muda na hora.`)) {
+      sel.value = anterior;
+      return;
+    }
     sel.disabled = true;
     const patente = patentePorId(novo);
     try {
@@ -3085,7 +3244,7 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-tentar-semana],[data-copiar-convite],[data-vincular-oficial],[data-copiar-cobranca-lideranca],[data-copiar-reconhecimento],[data-usar-meta-sugerida],[data-copiar-lembrete-id],[data-copiar-fechamento]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-mostrar-codigo],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-tentar-semana],[data-copiar-convite],[data-vincular-oficial],[data-copiar-cobranca-lideranca],[data-copiar-reconhecimento],[data-usar-meta-sugerida],[data-copiar-lembrete-id],[data-copiar-fechamento]");
   if (!alvo) return;
 
   if (alvo.dataset.salvarIdOxide) {
@@ -3153,6 +3312,7 @@ document.addEventListener("click", async (ev) => {
     const texto = `💀 ${lider?.nome || "Oficial"}, entra no DEAD FARM, o site oficial do farm do Clã Dead: https://deadfarm.vercel.app
 Cria a conta com o código de membro: ${codigo}
 No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra sua carteirinha aparecer. Depois avisa o Comando pra aprovar.`;
+    if (!confirm(`Confere o texto antes de copiar:\n\n${texto}`)) return;
     try { await navigator.clipboard.writeText(texto); } catch {
       const area = document.createElement("textarea"); area.value = texto; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
     }
@@ -3164,7 +3324,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     if (!linha) return;
     const janela = janelaCobranca();
     const tipo = janela.ativa ? janela.tipo : (linha.risco_geral === "vermelho" ? "firme" : "leve");
-    await copiarTexto(textoCobrancaLideranca(linha, tipo), "ok-lideranca", `Cobrança de ${linha.display_name} copiada! Cola no grupo. 📲`);
+    await copiarComPrevia(textoCobrancaLideranca(linha, tipo), "ok-lideranca", `Cobrança de ${linha.display_name} copiada! Cola no grupo. 📲`);
     alvo.textContent = "Cobrança copiada ✓";
     return;
   }
@@ -3173,13 +3333,17 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     if (!linha) return;
     const r = piorRecurso(linha);
     const meta = r ? linha.recursos[r.chave].meta : "";
-    await copiarTexto(`✅ ${linha.display_name} fechou a meta de hoje (${meta}). 💀\nÉ assim que a DEAD cresce. Ranking atualizado no site.`, "ok-lideranca", "Reconhecimento copiado! Cola no grupo. ✅");
+    await copiarComPrevia(`✅ ${linha.display_name} fechou a meta de hoje (${meta}). 💀\nÉ assim que a DEAD cresce. Ranking atualizado no site.`, "ok-lideranca", "Reconhecimento copiado! Cola no grupo. ✅");
     alvo.textContent = "Copiado ✓";
     return;
   }
   if (alvo.dataset.usarMetaSugerida) {
     const sug = estado.metaSugerida;
     if (!sug) return;
+    if (!temPermissao("farm_metas")) {
+      mostrarAviso("🎯 A sugestão está na Liderança — quem salva a meta é quem tem permissão de metas.");
+      return;
+    }
     // Só pré-preenche o formulário — salvar continua sendo decisão da liderança.
     el("meta-gasolina").value = sug.gasolina?.meta_sugerida ?? 0;
     el("meta-sulfur").value = sug.sulfur?.meta_sugerida ?? 0;
@@ -3198,13 +3362,13 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   if (alvo.dataset.copiarLembreteId) {
     const p = (estado.todosPerfis || []).find(x => String(x.id) === alvo.dataset.copiarLembreteId);
     if (!p) return;
-    const texto = `🪪 ${p.display_name}, falta seu ID no Oxide no site.\nSem ele sua carteirinha não aparece. É rápido: entra no DEAD FARM → Registro oficial → Meu registro → salva o ID (fica no seu perfil dentro do jogo).\nhttps://deadfarm.vercel.app`;
-    await copiarTexto(texto, "ok-lideranca", `Lembrete pra ${p.display_name} copiado! 🪪`);
+    const texto = `🪪 ${p.display_name}, falta seu ID no Oxide no site.\nSem ele sua carteirinha não aparece. É rápido: entra no DEAD FARM → Minha ficha → salva o ID (fica no seu perfil dentro do jogo).\nhttps://deadfarm.vercel.app`;
+    await copiarComPrevia(texto, "ok-lideranca", `Lembrete pra ${p.display_name} copiado! 🪪`);
     alvo.textContent = "Lembrete copiado ✓";
     return;
   }
   if (alvo.dataset.copiarFechamento) {
-    await copiarTexto(textoFechamentoSabado(), "ok-lideranca", "Fechamento copiado! Cola no grupo. 💀");
+    await copiarComPrevia(textoFechamentoSabado(), "ok-lideranca", "Fechamento copiado! Cola no grupo. 💀");
     alvo.textContent = "Fechamento copiado ✓";
     return;
   }
@@ -3254,13 +3418,24 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     await carregarTudo();
     return;
   }
+  if (alvo.dataset.mostrarCodigo) {
+    if (!temPermissao("membros_gerenciar")) return;
+    estado.codigosVisiveis = estado.codigosVisiveis || new Set();
+    if (estado.codigosVisiveis.has(alvo.dataset.mostrarCodigo)) estado.codigosVisiveis.delete(alvo.dataset.mostrarCodigo);
+    else estado.codigosVisiveis.add(alvo.dataset.mostrarCodigo);
+    renderizarTudo(estado.perfil?.role === "admin");
+    return;
+  }
   if (alvo.dataset.copiarCodigo) {
+    if (!temPermissao("membros_gerenciar")) return;
     try { await navigator.clipboard.writeText(alvo.dataset.copiarCodigo); alvo.textContent = "Copiado ✓"; } catch { mostrarAviso(alvo.dataset.copiarCodigo); }
     return;
   }
   if (alvo.dataset.alternarCodigo) {
+    if (!temPermissao("membros_gerenciar")) return;
     const codigo = estado.codigosEntrada.find(c => c.id === alvo.dataset.alternarCodigo);
     if (!codigo) return;
+    if (codigo.ativo && !confirm(`Desativar o código ${codigo.codigo}? Quem tiver esse código não entra mais como membro.`)) return;
     try {
       await executar(sb.from("codigos_entrada").update({ ativo: !codigo.ativo }).eq("id", codigo.id).select(), "Alterar código");
     } catch (erro) { avisarErro(erro, "Alterar código"); return; }
@@ -3268,6 +3443,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     return;
   }
   if (alvo.dataset.excluirCodigo) {
+    if (!temPermissao("membros_gerenciar")) return;
     const codigo = estado.codigosEntrada.find(c => c.id === alvo.dataset.excluirCodigo);
     if (!codigo) return;
     if (!confirm(`Excluir o código ${codigo.codigo}? Quem tiver esse código não entra mais como membro.`)) return;
@@ -3289,7 +3465,8 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   }
 
   if (alvo.dataset.reprovar) {
-    if (!confirm("Reprovar este cadastro? O perfil será excluído e a pessoa precisará se cadastrar de novo.")) return;
+    const cadastro = estado.todosPerfis.find(p => p.id === alvo.dataset.reprovar);
+    if (!confirm(`Reprovar o cadastro de ${cadastro?.display_name || "este membro"}? O perfil será excluído e a pessoa precisará se cadastrar de novo.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("profiles").delete().eq("id", alvo.dataset.reprovar).select(), "Reprovar cadastro");
@@ -3298,7 +3475,8 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   }
 
   if (alvo.dataset.removerAcesso) {
-    if (!confirm("Remover o acesso deste membro? Ele volta pra lista de aguardando aprovação.")) return;
+    const membro = estado.todosPerfis.find(p => p.id === alvo.dataset.removerAcesso);
+    if (!confirm(`Remover o acesso de ${membro?.display_name || "este membro"}? Ele volta pra lista de aguardando aprovação.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("profiles").update({ approved: false }).eq("id", alvo.dataset.removerAcesso).select(), "Remover acesso");
@@ -3359,6 +3537,8 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   }
 
   if (alvo.dataset.excluirDiaSemFarm) {
+    const dia = (estado.diasSemFarm || []).find(d => d.data === alvo.dataset.excluirDiaSemFarm);
+    if (!confirm(`Remover o dia sem farm ${formatarDataCurta(alvo.dataset.excluirDiaSemFarm)}${dia?.motivo ? ` (${dia.motivo})` : ""}? A meta diária volta a valer nesse dia.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("dias_sem_farm").delete().eq("data", alvo.dataset.excluirDiaSemFarm).select(), "Remover dia sem farm");
@@ -3376,7 +3556,10 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   }
 
   if (alvo.dataset.rejeitarEntrega) {
-    if (!confirm("Rejeitar esta entrega? Ela não vai contar pra meta do membro.")) return;
+    const entrega = [...estado.todasEntregas, ...(estado.pendentesAntigas || [])].find(e => String(e.id) === alvo.dataset.rejeitarEntrega);
+    const dono = entrega ? estado.todosPerfis.find(p => p.id === entrega.user_id)?.display_name : null;
+    const valores = entrega ? ` (⛽ ${entrega.gasolina} · 🧪 ${entrega.sulfur} · 🪵 ${entrega.madeira})` : "";
+    if (!confirm(`Rejeitar a entrega de ${dono || "este membro"}${valores}? Ela não vai contar pra meta.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("deliveries").update({ status: "rejeitada" }).eq("id", alvo.dataset.rejeitarEntrega).select(), "Rejeitar entrega");
@@ -3417,6 +3600,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   if (alvo.dataset.alternarPatente) {
     const p = patentePorId(alvo.dataset.alternarPatente);
     if (!p) return;
+    if (p.ativo && !confirm(`Desativar a patente ${p.nome}? Quem tem essa patente perde o acesso dela até reativar.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("patentes").update({ ativo: !p.ativo }).eq("id", p.id).select(), "Alterar patente");
@@ -3436,7 +3620,8 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     return;
   }
   if (alvo.dataset.excluirLider) {
-    if (!confirm("Remover este oficial do Comando? As entregas já registradas pra ele continuam no histórico.")) return;
+    const oficial = estado.lideres.find(l => String(l.id) === alvo.dataset.excluirLider);
+    if (!confirm(`Remover ${oficial?.nome || "este oficial"} do Comando? As entregas já registradas pra ele continuam no histórico.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("lideres").delete().eq("id", alvo.dataset.excluirLider).select(), "Remover oficial");
@@ -3444,6 +3629,18 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     await carregarTudo();
   }
 });
+
+// Texto que sai do site (grupo/Discord/WhatsApp) passa por prévia:
+// confere o texto exato antes de copiar.
+async function copiarComPrevia(texto, idOk, mensagem) {
+  const previa = texto.length > 1400 ? texto.slice(0, 1400) + "\n…" : texto;
+  if (!confirm(`Confere o texto antes de copiar:\n\n${previa}`)) {
+    el(idOk).textContent = "Cópia cancelada — nada foi copiado.";
+    return false;
+  }
+  await copiarTexto(texto, idOk, mensagem);
+  return true;
+}
 
 async function copiarTexto(texto, idOk, mensagem) {
   try {
@@ -3520,7 +3717,7 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   if (devendo.length) texto += `Devendo hoje:\n${devendo.join("\n")}\n`;
   if (!aprovados.length) texto += "Nenhum membro aprovado ainda.\n";
 
-  await copiarTexto(texto, "ok-copiar", "Resumo copiado! É só colar no Discord. ✅");
+  await copiarComPrevia(texto, "ok-copiar", "Resumo copiado! É só colar no Discord. ✅");
 });
 
 // Copiar cobrança pro WhatsApp
@@ -3568,7 +3765,7 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   if (!aprovados.length) texto += "\nNenhum membro aprovado ainda.\n";
   texto += `\nBora farmar, tropa! 💀 Registra a entrega no site: https://deadfarm.vercel.app`;
 
-  await copiarTexto(texto, "ok-copiar", "Cobrança copiada! É só colar no WhatsApp. ✅");
+  await copiarComPrevia(texto, "ok-copiar", "Cobrança copiada! É só colar no WhatsApp. ✅");
 });
 
 // ---------- aviso ao vivo (tempo real) ----------
@@ -3607,7 +3804,7 @@ function eventoAoVivo(tabela, payload) {
   const novo = payload.new || {};
   if (tabela === "deliveries") {
     if (payload.eventType === "INSERT" && admin && novo.user_id !== estado.usuario.id) {
-      mostrarAviso("🔔 Nova entrega aguardando aprovação", "painel-aprovar");
+      mostrarAviso("🔔 Nova entrega aguardando aprovação", "painel-aprovar-entregas");
     }
     if (payload.eventType === "UPDATE") {
       const antes = statusLocalEntrega(novo.id);
@@ -3616,7 +3813,7 @@ function eventoAoVivo(tabela, payload) {
         else if (antes !== "rejeitada" && novo.status === "rejeitada") mostrarAviso("❌ Sua entrega foi rejeitada. Fala com o Comando.", "painel-historico");
       }
       if (admin && novo.user_id !== estado.usuario.id && novo.status === "pendente" && antes && antes !== "pendente") {
-        mostrarAviso("🔔 Uma entrega foi editada e aguarda aprovação", "painel-aprovar");
+        mostrarAviso("🔔 Uma entrega foi editada e aguarda aprovação", "painel-aprovar-entregas");
       }
     }
   }
@@ -3772,6 +3969,7 @@ async function atualizarAoVivo(tabela = "tudo") {
 }
 
 function finalizarAtualizacaoAoVivo(admin) {
+  atualizarLinhaContexto();
   const assinatura = assinaturaAtual();
   const mudou = assinatura !== estado.assinaturaDados;
   estado.assinaturaDados = assinatura;

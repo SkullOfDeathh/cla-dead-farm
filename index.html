@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="DEAD FARM">
-<link rel="stylesheet" href="styles.css?v=55">
+<link rel="stylesheet" href="styles.css?v=56">
 </head>
 <body class="login-ativo">
 
@@ -49,8 +49,8 @@
 <main>
   <!-- Aviso: código de membro não reconhecido (seguidor) -->
   <section id="aviso-convite" class="cartao aviso-convite oculto">
-    <h2>⚠️ Código de membro não reconhecido</h2>
-    <p>O código não foi reconhecido e você entrou como <strong>seguidor</strong>: vê o ranking e o registro, mas ainda não registra farm. Pede o código de membro ao Comando que ele te passa pra membro aqui no site.</p>
+    <h2>Código de membro não reconhecido</h2>
+    <p>Você entrou como seguidor. Ranking e entregas são só pra membros do clã. Pede o código de membro ao Comando que ele te passa pra membro aqui no site.</p>
   </section>
 
   <!-- Aviso: hoje é dia de evento (farm não obrigatório) -->
@@ -66,7 +66,7 @@
 
   <!-- Aviso de configuração pendente -->
   <section id="aviso-config" class="cartao aviso oculto">
-    <h2>Site quase pronto ⚙️</h2>
+    <h2>Site quase pronto</h2>
     <p>Falta ligar o site ao banco de dados: abra o arquivo <strong>config.js</strong> e cole a URL e a chave “anon” do seu projeto Supabase (o passo a passo está no README).</p>
   </section>
 
@@ -167,14 +167,8 @@
   <!-- ============ ÁREA DO MEMBRO / ADMIN ============ -->
   <section id="tela-app" class="oculto">
     <div class="cartao cartao-destaque cabecalho-semana">
-      <div>
-        <p class="rotulo">Semana atual</p>
-        <p class="semana" id="texto-semana">—</p>
-      </div>
-      <div class="usuario-box">
-        <p class="rotulo">Você</p>
-        <p class="usuario" id="texto-usuario">—</p>
-      </div>
+      <p class="linha-contexto" id="linha-contexto">—</p>
+      <p class="usuario" id="texto-usuario">—</p>
     </div>
 
     <p class="secao-atual" id="secao-atual"></p>
@@ -182,7 +176,7 @@
     <!-- Início (seguidor: tela inicial vazia) -->
     <div id="painel-inicio" class="painel oculto">
       <div class="cartao">
-        <h2>🏠 Início</h2>
+        <h2>Início</h2>
         <p class="vazio">Nada por aqui ainda. 💀<br>O farm, o ranking e o registro são só pra membros.<br>Peça o <strong>código de membro</strong> ao Comando e entre com ele pra liberar tudo.</p>
       </div>
     </div>
@@ -192,7 +186,7 @@
       <button type="button" id="resumo-rapido" class="resumo-rapido oculto"></button>
       <p class="dica oculto" id="dica-id-faltando"></p>
       <div class="cartao">
-        <h2>Registrar entrega</h2>
+        <h2>Nova entrega</h2>
         <form id="form-entrega" novalidate>
           <div class="recursos-form">
             <div class="campo-recurso">
@@ -224,7 +218,7 @@
         <div id="cartao-confirmacao" class="cartao-confirmacao oculto" role="status"></div>
       </div>
 
-      <div class="cartao" id="cartao-progresso">
+      <div class="cartao cartao-discreto" id="cartao-progresso">
         <h2>Meu progresso de hoje</h2>
         <div id="meu-progresso"></div>
       </div>
@@ -240,9 +234,10 @@
 
     <!-- Ranking de hoje -->
     <div id="painel-ranking" class="painel oculto">
+      <div id="card-falta-id"></div>
       <div id="bento-semana"></div>
       <div class="cartao cartao-destaque">
-        <h2>Ranking de hoje 🏆</h2>
+        <h2>Ranking de hoje</h2>
         <p class="dica">A meta zera à meia-noite. Só conta entrega aprovada pelo Comando; os dias fechados mostram a constância na semana.</p>
         <div id="ranking-semana"></div>
       </div>
@@ -251,7 +246,7 @@
     <!-- Semanas anteriores -->
     <div id="painel-semanas" class="painel oculto">
       <div class="cartao">
-        <h2>Semanas anteriores 📅</h2>
+        <h2>Semanas anteriores</h2>
         <label for="semana-anterior-select">Semana</label>
         <select id="semana-anterior-select"></select>
         <div id="semana-anterior-conteudo"></div>
@@ -261,7 +256,7 @@
     <!-- Registro oficial: patentes, códigos D-001 e histórico ordenado -->
     <div id="painel-registro" class="painel oculto">
       <div class="cartao">
-        <h2>Registro oficial da DEAD 🎖️</h2>
+        <h2>Fichas da DEAD</h2>
         <div id="minhas-permissoes"></div>
         <div id="registro-resumo"></div>
         <label for="registro-busca">Buscar ficha (nick, nome, ID ou código)</label>
@@ -282,7 +277,7 @@
         <div id="lista-registros"></div>
       </div>
 
-      <div class="cartao oculto" id="registro-admin">
+      <div class="cartao cartao-discreto oculto" id="registro-admin">
         <h2 id="registro-form-titulo">Adicionar ficha</h2>
         <p class="dica">Sem número, a ficha entra no próximo lugar livre antes do D-033. Número de lugar “A identificar” ocupa esse lugar. Número já ocupado empurra as fichas seguintes — o D-033 nunca muda.</p>
         <form id="form-registro" novalidate>
@@ -337,7 +332,7 @@
         <button id="btn-copiar-cobranca" class="btn btn-secundario btn-grande" type="button">📲 Copiar cobrança pro WhatsApp</button>
         <p class="msg-ok" id="ok-copiar" role="status"></p>
       </div>
-      <div class="cartao">
+      <div class="cartao cartao-discreto">
         <h2>Membros</h2>
         <div id="tabela-membros"></div>
       </div>
@@ -345,8 +340,8 @@
 
     <!-- Liderança: sugestões pra quem comanda (só admin/gestão) -->
     <div id="painel-lideranca" class="painel oculto">
-      <div class="cartao">
-        <h2>🛡️ Liderança</h2>
+      <div class="cartao cartao-discreto">
+        <h2>Liderança</h2>
         <p class="dica">Aqui o site só <strong>sugere</strong>: ritmo, cobrança e meta. Quem decide é a liderança — nada muda sozinho.</p>
         <p class="msg-ok" id="ok-lideranca" role="status"></p>
       </div>
@@ -362,7 +357,7 @@
         <h2>Meta diária sugerida — próxima semana</h2>
         <div id="lideranca-meta"></div>
       </div>
-      <div class="cartao">
+      <div class="cartao cartao-discreto">
         <h2>Outras sugestões</h2>
         <div id="lideranca-sugestoes"></div>
       </div>
@@ -378,13 +373,13 @@
         <h2>Membros aprovados</h2>
         <div id="lista-aprovados"></div>
       </div>
-      <div class="cartao">
+      <div class="cartao cartao-discreto">
         <h2>Seguidores</h2>
         <p class="dica">Sem código, sem farm e sem número oficial. Pra virar membro: escolhe a patente e aprova abaixo.</p>
         <div id="lista-seguidores"></div>
       </div>
-      <div class="cartao">
-        <h2>Códigos de entrada 🔑</h2>
+      <div class="cartao cartao-discreto" id="cartao-codigos-entrada">
+        <h2>Códigos de entrada</h2>
         <p class="dica">Só membros do clã devem ter um código ativo. Quem cria conta com código válido entra como membro (aguardando sua aprovação); sem código, entra como seguidor.</p>
         <form id="form-codigo-entrada" novalidate>
           <label for="novo-codigo">Código — vazio gera um automático</label>
@@ -429,7 +424,7 @@
         </form>
       </div>
 
-      <div class="cartao">
+      <div class="cartao cartao-discreto">
         <h2>Dias sem farm (eventos do clã)</h2>
         <p class="dica">Marque os dias em que o clã estará em outro evento: nesses dias <strong>não há meta diária</strong>, o site avisa os membros e o dia não conta nos dias fechados.</p>
         <form id="form-dia-sem-farm" novalidate>
@@ -448,7 +443,7 @@
     <!-- Admin: aprovar entregas -->
     <div id="painel-aprovar-entregas" class="painel oculto">
       <div class="cartao">
-        <h2>Entregas aguardando aprovação</h2>
+        <h2>Entregas pendentes</h2>
         <p class="dica">Confere se a entrega aconteceu e aprova. Só aprovada conta pra meta do dia da entrega.</p>
         <div id="lista-entregas-pendentes"></div>
         <div id="bloco-entregas-antigas" class="oculto">
@@ -473,7 +468,7 @@
           <p class="msg-ok" id="ok-lider" role="status"></p>
         </form>
       </div>
-      <div class="cartao">
+      <div class="cartao cartao-discreto">
         <h2>Comando cadastrado</h2>
         <div id="lista-lideres"></div>
       </div>
@@ -482,7 +477,7 @@
     <!-- Comando: patentes e permissões -->
     <div id="painel-permissoes" class="painel oculto">
       <div class="cartao">
-        <h2>Permissões por patente 🎖️</h2>
+        <h2>Permissões por patente</h2>
         <p class="dica">A patente manda no acesso. Liga ou desliga cada permissão — vale na hora pra todos da patente, no site e no banco. Só altera quem tem permissão de gerenciar patentes/permissões.</p>
         <label for="permissoes-patente">Patente</label>
         <select id="permissoes-patente"></select>
@@ -538,6 +533,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=55"></script>
+<script src="app.js?v=56"></script>
 </body>
 </html>
