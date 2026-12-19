@@ -106,7 +106,8 @@ const estado = {
   minhasPermissoes: new Set(), // permissões da minha patente
   registros: [],        // registro oficial ordenado D-001, D-002...
   codigosEntrada: [],   // códigos que liberam cadastro como membro
-  ranking: [],          // totais aprovados por membro (função ranking_semana)
+  ranking: [],          // linhas do ranking de hoje (montadas de ranking_dias)
+  rankingDias: [],      // totais aprovados/pendentes por membro e por dia (RPC ranking_dias)
   abasAtuais: [],       // abas montadas (pra mostrarPainel achar o rótulo)
   editandoId: null,     // id da entrega em edição, ou null
   origemEdicao: "painel-historico",
@@ -115,7 +116,7 @@ const estado = {
   rankingErro: false,
   pendentesAntigas: [], // entregas pendentes de semanas anteriores
   metasAnteriores: null, // meta da semana passada { gasolina, sulfur, madeira, week_start }
-  ritmoLideranca: null, // linhas da RPC ritmo_semana (ou fallback local) — aba Liderança
+  ritmoLideranca: null, // linhas do ritmo diário calculado na tela — aba Liderança
   metaSugerida: null,   // { gasolina: {...}, sulfur: {...}, madeira: {...} } — só sugestão
   liderancaFonte: "",   // "banco" (RPC) ou "local" (fallback calculado na tela)
   renderPendente: false,
@@ -231,6 +232,140 @@ function diasFarmRestantes() {
   return total;
 }
 
+// ---------- meta diária ----------
+// A meta é POR DIA: zera à meia-noite (Fortaleza). O que não
+// entregou hoje, perdeu — falta não vira dívida e sobra não
+// acumula. weekly_goals guarda a meta diária de cada semana.
+
+function hojeISO() {
+  return dataISO(new Date());
+}
+
+function diasDaSemana(semana) {
+  const [ano, mes, dia] = semana.inicioData.split("-").map(Number);
+  const marcados = new Set((estado.diasSemFarm || []).map(d => d.data));
+  const hoje = hojeISO();
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(Date.UTC(ano, mes - 1, dia + i));
+    const iso = civilISO(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    return { iso, farm: !marcados.has(iso), decorrido: iso <= hoje, hoje: iso === hoje };
+  });
+}
+
+function entregasDoDia(lista, dia) {
+  return (lista || []).filter(e => dataISO(new Date(e.created_at)) === dia);
+}
+
+function mapaPorDia(lista) {
+  const mapa = new Map();
+  for (const e of lista || []) {
+    const dia = dataISO(new Date(e.created_at));
+    if (!mapa.has(dia)) {
+      mapa.set(dia, {
+        aprovado: { gasolina: 0, sulfur: 0, madeira: 0 },
+        pendente: { gasolina: 0, sulfur: 0, madeira: 0 }
+      });
+    }
+    const alvo = mapa.get(dia);
+    const st = statusEntrega(e);
+    if (st !== "aprovada" && st !== "pendente") continue;
+    const soma = st === "aprovada" ? alvo.aprovado : alvo.pendente;
+    soma.gasolina += e.gasolina || 0;
+    soma.sulfur += e.sulfur || 0;
+    soma.madeira += e.madeira || 0;
+  }
+  return mapa;
+}
+
+// Um dia fecha quando todos os recursos com meta foram batidos naquele dia.
+function diaFechado(total, metas) {
+  if (!metas) return false;
+  const recursos = RECURSOS.filter(r => (metas[r.chave] || 0) > 0);
+  return recursos.length > 0 && recursos.every(r => (total[r.chave] || 0) >= (metas[r.chave] || 0));
+}
+
+function resumoDiasMembro(entregas, metas, semana) {
+  const dias = diasDaSemana(semana);
+  const mapa = mapaPorDia(entregas);
+  const hoje = hojeISO();
+  const hojeMapa = mapa.get(hoje) || {
+    aprovado: { gasolina: 0, sulfur: 0, madeira: 0 },
+    pendente: { gasolina: 0, sulfur: 0, madeira: 0 }
+  };
+  const diasFarm = dias.filter(d => d.farm);
+  const decorridos = diasFarm.filter(d => d.decorrido);
+  const fechados = decorridos.filter(d =>
+    diaFechado(mapa.get(d.iso)?.aprovado || { gasolina: 0, sulfur: 0, madeira: 0 }, metas)).length;
+  return {
+    hoje: hojeMapa.aprovado,
+    pendenteHoje: hojeMapa.pendente,
+    totalSemana: somarEntregas(entregas),
+    diasFechados: fechados,
+    diasFarmDecorridos: decorridos.length,
+    diasFarmTotal: diasFarm.length,
+    dias,
+    mapa
+  };
+}
+
+function montarRankingDias(rows, semana) {
+  const dias = diasDaSemana(semana);
+  const hoje = hojeISO();
+  const diasFarm = dias.filter(d => d.farm);
+  const decorridos = diasFarm.filter(d => d.decorrido);
+  const porUsuario = new Map();
+  for (const row of rows || []) {
+    if (!porUsuario.has(row.user_id)) {
+      porUsuario.set(row.user_id, {
+        user_id: row.user_id,
+        display_name: row.display_name,
+        codigo: row.codigo,
+        numero_membro: row.numero_membro,
+        patente: row.patente,
+        cargo: row.cargo,
+        gasolina: 0, sulfur: 0, madeira: 0,
+        pend_gasolina: 0, pend_sulfur: 0, pend_madeira: 0,
+        semana_gasolina: 0, semana_sulfur: 0, semana_madeira: 0,
+        dias_fechados: 0,
+        dias_ativos: 0,
+        dias_farm_decorridos: decorridos.length,
+        dias_farm_total: diasFarm.length
+      });
+    }
+    const l = porUsuario.get(row.user_id);
+    const aprovado = {
+      gasolina: Number(row.gasolina) || 0,
+      sulfur: Number(row.sulfur) || 0,
+      madeira: Number(row.madeira) || 0
+    };
+    l.semana_gasolina += aprovado.gasolina;
+    l.semana_sulfur += aprovado.sulfur;
+    l.semana_madeira += aprovado.madeira;
+    if (row.dia === hoje) {
+      l.gasolina = aprovado.gasolina;
+      l.sulfur = aprovado.sulfur;
+      l.madeira = aprovado.madeira;
+      l.pend_gasolina = Number(row.pend_gasolina) || 0;
+      l.pend_sulfur = Number(row.pend_sulfur) || 0;
+      l.pend_madeira = Number(row.pend_madeira) || 0;
+    }
+    const diaInfo = dias.find(d => d.iso === row.dia);
+    if (diaInfo?.farm && diaInfo.decorrido && diaFechado(aprovado, estado.metas)) l.dias_fechados++;
+    if (aprovado.gasolina + aprovado.sulfur + aprovado.madeira > 0) l.dias_ativos++;
+  }
+  return [...porUsuario.values()];
+}
+
+async function carregarRankingDias(semana) {
+  const { data, error } = await sb.rpc("ranking_dias", {
+    inicio: semana.inicioISO, fim: semana.fimISO
+  });
+  if (error) throw error;
+  estado.rankingDias = data || [];
+  estado.ranking = montarRankingDias(estado.rankingDias, semana);
+  return estado.ranking;
+}
+
 function formatarDataHora(iso) {
   return new Date(iso).toLocaleString("pt-BR", {
     day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
@@ -300,16 +435,17 @@ function progressoDe(entregue, metas) {
     if (feito > 0) iniciou = true;
     if (feito < meta) completo = false;
   }
-  if (somaMeta === 0) return { pct: 100, status: "completo", rotuloStatus: "Meta completa ✓" };
+  if (somaMeta === 0) return { pct: 0, status: "sem-meta", rotuloStatus: "Sem meta diária" };
   const pct = Math.round((somaFeito / somaMeta) * 100);
-  if (completo) return { pct: 100, status: "completo", rotuloStatus: "Meta completa ✓" };
-  if (!iniciou) return { pct: 0, status: "nao-iniciou", rotuloStatus: "Não começou" };
-  return { pct, status: "andamento", rotuloStatus: "Farmando" };
+  if (completo) return { pct: 100, status: "completo", rotuloStatus: "Fechou hoje ✓" };
+  if (!iniciou) return { pct: 0, status: "nao-iniciou", rotuloStatus: "Não começou hoje" };
+  return { pct, status: "andamento", rotuloStatus: "Farmando hoje" };
 }
 
 function htmlProgresso(entregue, metas, pendente = { gasolina: 0, sulfur: 0, madeira: 0 }) {
-  if (!metas) {
-    return `<p class="vazio">Meta da semana ainda não saiu. Registra assim mesmo — conta quando o Comando definir.</p>` +
+  const temMeta = metas && RECURSOS.some(r => (metas[r.chave] || 0) > 0);
+  if (!temMeta) {
+    return `<p class="vazio">Meta diária ainda não saiu. Registra assim mesmo — conta quando o Comando definir.</p>` +
       htmlEntregueSimples(entregue);
   }
   let html = "";
@@ -776,13 +912,16 @@ async function carregarTudo() {
       estado.minhasEntregas = await carregarEntregas(semana, false);
     }
 
-    // Ranking: totais aprovados de todos (sem expor entregas individuais)
-    const { data: ranking, error: erroRanking } = await sb.rpc("ranking_semana", {
-      inicio: semana.inicioISO, fim: semana.fimISO
-    });
-    estado.rankingErro = Boolean(erroRanking);
-    if (erroRanking) { console.error(erroRanking); mostrarBannerDados("Não consegui atualizar o ranking"); }
-    else { estado.ranking = ranking || []; esconderBannerDados(); }
+    // Ranking de hoje + dias fechados (sem expor entregas individuais)
+    try {
+      await carregarRankingDias(semana);
+      estado.rankingErro = false;
+      esconderBannerDados();
+    } catch (erroRanking) {
+      console.error(erroRanking);
+      estado.rankingErro = true;
+      mostrarBannerDados("Não consegui atualizar o ranking");
+    }
     estado.metasAnteriores = await carregarMetasAnteriores(semana);
     estado.pendentesAntigas = await carregarPendentesAntigas(semana);
     await carregarLideranca(semana);
@@ -938,45 +1077,46 @@ function renderizarBento(linhas) {
   if (!caixa) return;
   const admin = estado.perfil?.role === "admin";
   const metas = estado.metas;
+  const eventoHoje = Boolean(diaSemFarmHoje());
   if (admin) {
     const pendEntregas = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
     const pendCadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length;
     const ativos = linhas.length;
     const media = metas && ativos ? Math.round(linhas.reduce((s, l) => s + l.prog.pct, 0) / ativos) : 0;
+    const fecharamHoje = linhas.filter(l => l.prog.status === "completo").length;
     caixa.innerHTML = `
       <div class="bento">
         <div class="cartao cartao-destaque bento-heroi">
-          <span class="anel ${media >= 100 ? "status-completo" : media > 0 ? "status-andamento" : "status-nao-iniciou"}" style="--pct:${Math.min(100, media)}" role="img" aria-label="${media}% da meta do clã"><span class="anel-centro">${media}%</span></span>
+          <span class="anel ${media >= 100 ? "status-completo" : media > 0 ? "status-andamento" : "status-nao-iniciou"}" style="--pct:${Math.min(100, media)}" role="img" aria-label="${media}% da meta de hoje do clã"><span class="anel-centro">${media}%</span></span>
           <div class="bento-heroi-textos">
-            <p class="rotulo">Semana do clã</p>
-            <p class="bento-falta">${metas ? `Meta: ${RECURSOS.map(r => `${r.svg} ${metas[r.chave]}`).join(" · ")} por membro` : "Sem meta definida nesta semana."}</p>
+            <p class="rotulo">Hoje no clã</p>
+            <p class="bento-falta">${metas ? `Meta diária: ${RECURSOS.map(r => `${r.svg} ${metas[r.chave]}`).join(" · ")} por membro/dia · ${ativos} no farm` : "Sem meta diária definida nesta semana."}${eventoHoje ? " · 🎉 hoje é dia de evento" : ""}</p>
           </div>
         </div>
-        <div class="cartao bento-mini"><span class="bento-numero">${ativos}</span><span class="bento-legenda">membros no farm</span></div>
+        <div class="cartao bento-mini"><span class="bento-numero">${fecharamHoje}/${ativos}</span><span class="bento-legenda">fecharam hoje</span></div>
         <div class="cartao bento-mini"><span class="bento-numero">${pendEntregas + pendCadastros}</span><span class="bento-legenda">pendências do Comando</span></div>
       </div>`;
     return;
   }
   const eu = linhas.find(l => l.user_id === estado.usuario.id);
   const posicao = eu ? linhas.indexOf(eu) + 1 : null;
-  const pendMinhas = (estado.minhasEntregas || []).filter(e => statusEntrega(e) === "pendente").length;
   const faltaTexto = eu && metas
     ? RECURSOS.map(r => {
         const falta = Math.max(0, (metas[r.chave] || 0) - (eu.total[r.chave] || 0));
         return falta > 0 ? `${r.svg} faltam ${falta}` : `${r.svg} ok`;
       }).join(" · ")
-    : "Sem meta definida nesta semana.";
+    : "Sem meta diária definida nesta semana.";
   caixa.innerHTML = `
     <div class="bento">
       <div class="cartao cartao-destaque bento-heroi">
-        <span class="anel ${eu ? "status-" + eu.prog.status : "status-nao-iniciou"}" style="--pct:${eu ? Math.min(100, eu.prog.pct) : 0}" role="img" aria-label="${eu ? eu.prog.pct : 0}% da sua meta"><span class="anel-centro">${eu ? eu.prog.pct : 0}%</span></span>
+        <span class="anel ${eu ? "status-" + eu.prog.status : "status-nao-iniciou"}" style="--pct:${eu ? Math.min(100, eu.prog.pct) : 0}" role="img" aria-label="${eu ? eu.prog.pct : 0}% da sua meta de hoje"><span class="anel-centro">${eu ? eu.prog.pct : 0}%</span></span>
         <div class="bento-heroi-textos">
-          <p class="rotulo">Sua semana</p>
-          <p class="bento-falta">${faltaTexto}</p>
+          <p class="rotulo">Seu dia de hoje</p>
+          <p class="bento-falta">${eventoHoje ? "🎉 Hoje é dia de evento — meta não obrigatória." : faltaTexto}</p>
         </div>
       </div>
-      <div class="cartao bento-mini"><span class="bento-numero">${posicao ? posicao + "º" : "—"}</span><span class="bento-legenda">sua posição no ranking</span></div>
-      <div class="cartao bento-mini"><span class="bento-numero">${pendMinhas}</span><span class="bento-legenda">entregas aguardando aprovação</span></div>
+      <div class="cartao bento-mini"><span class="bento-numero">${posicao ? posicao + "º" : "—"}</span><span class="bento-legenda">sua posição hoje</span></div>
+      <div class="cartao bento-mini"><span class="bento-numero">${eu ? `${eu.dias_fechados || 0}/${eu.dias_farm_decorridos || 0}` : "—"}</span><span class="bento-legenda">dias fechados na semana</span></div>
     </div>`;
 }
 
@@ -1085,7 +1225,7 @@ function pendenciasComando() {
   if (entregas) itens.push({ texto: `⏳ ${entregas} ${entregas === 1 ? "entrega" : "entregas"} aguardando aprovação`, painel: "painel-aprovar-entregas" });
   const cadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor").length;
   if (cadastros) itens.push({ texto: `👥 ${cadastros} ${cadastros === 1 ? "cadastro" : "cadastros"} aguardando aprovação`, painel: "painel-aprovacoes" });
-  if (!estado.metas) itens.push({ texto: "🎯 Meta da semana não definida", painel: "painel-metas" });
+  if (!estado.metas) itens.push({ texto: "🎯 Meta diária não definida", painel: "painel-metas" });
   const semId = estado.registros.filter(fichaIncompleta).length;
   if (semId) itens.push({ texto: `🪪 ${semId} ${semId === 1 ? "ficha incompleta" : "fichas incompletas"} (falta ID, idade ou nível)`, painel: "painel-registro" });
   const testes = estado.registros.filter(testeVencendo).length;
@@ -1135,110 +1275,62 @@ async function carregarLideranca(semana) {
   estado.metaSugerida = null;
   estado.liderancaFonte = "";
   if (!ehLideranca()) return;
+  estado.ritmoLideranca = calcularRitmoDiario(semana);
+  estado.liderancaFonte = "local";
   try {
-    const { data, error } = await sb.rpc("ritmo_semana");
-    if (!error && Array.isArray(data)) {
-      estado.ritmoLideranca = data;
-      estado.liderancaFonte = "banco";
-    } else {
-      if (error) console.warn("ritmo_semana indisponível, calculando na tela:", error.message);
-      estado.ritmoLideranca = await calcularRitmoLocal(semana);
-      estado.liderancaFonte = "local";
-    }
+    estado.metaSugerida = await metaSugeridaDiaria(semana);
   } catch (erro) {
-    console.warn("ritmo_semana falhou, calculando na tela:", erro);
-    try { estado.ritmoLideranca = await calcularRitmoLocal(semana); estado.liderancaFonte = "local"; }
-    catch (e2) { console.error(e2); estado.ritmoLideranca = []; }
-  }
-  try {
-    const respostas = await Promise.all(RECURSOS.map(r => sb.rpc("meta_sugerida", { p_recurso: r.chave })));
-    const mapa = {};
-    let ok = true;
-    respostas.forEach((resp, i) => {
-      if (resp.error || !Array.isArray(resp.data) || !resp.data[0]) { ok = false; return; }
-      mapa[RECURSOS[i].chave] = resp.data[0];
-    });
-    estado.metaSugerida = ok ? mapa : await metaSugeridaLocal(semana);
-  } catch (erro) {
-    console.warn("meta_sugerida falhou, calculando na tela:", erro);
-    try { estado.metaSugerida = await metaSugeridaLocal(semana); } catch (e2) { console.error(e2); }
+    console.warn("meta sugerida diária falhou:", erro);
   }
 }
 
-// Fallback: mesma regra da RPC ritmo_semana, calculada dos dados carregados.
-async function calcularRitmoLocal(semana) {
-  const marcados = new Set((estado.diasSemFarm || []).map(d => d.data));
-  const hoje = partesCla();
-  const utcHoje = Date.UTC(hoje.ano, hoje.mes - 1, hoje.dia);
-  const dowHoje = new Date(utcHoje).getUTCDay();
-  const domUtc = utcHoje - dowHoje * 86400000;
-  let total = 0, decorridos = 0, restantes = 0;
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(domUtc + i * 86400000);
-    const iso = civilISO(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-    if (marcados.has(iso)) continue;
-    total++;
-    if (i < dowHoje) decorridos++; else restantes++;
-  }
-  const ag = agoraCla();
-  const fracaoHoje = (restantes > 0 && !diaSemFarmHoje()) ? (ag.hora * 60 + ag.minuto) / 1440 : 0;
-  const decorridoEquiv = decorridos + fracaoHoje;
-  const restanteEquiv = Math.max(restantes - fracaoHoje, 0);
-  const eventoHoje = Boolean(diaSemFarmHoje());
+// Ritmo do DIA: falta de hoje, risco pelo relógio e dias fechados na semana.
+function calcularRitmoDiario(semana) {
   const metas = estado.metas || { gasolina: 0, sulfur: 0, madeira: 0 };
+  const semMeta = RECURSOS.every(r => (metas[r.chave] || 0) === 0);
+  const eventoHoje = Boolean(diaSemFarmHoje());
+  const ag = agoraCla();
+  const hora = ag.hora + ag.minuto / 60;
+  const dias = diasDaSemana(semana);
+  const diasFarmTotal = dias.filter(d => d.farm).length;
+  const diasDecorridos = dias.filter(d => d.farm && d.decorrido).length;
+  const diasRestantes = dias.filter(d => d.farm && !d.decorrido).length;
 
-  // Histórico de 4 semanas (capacidade provada), igual à RPC.
-  let diasHist = 0;
-  for (let i = 1; i <= 28; i++) {
-    const d = new Date(domUtc - i * 86400000);
-    if (!marcados.has(civilISO(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()))) diasHist++;
-  }
-  diasHist = Math.max(diasHist, 1);
-  const hist = new Map();
-  try {
-    const { data } = await sb.from("deliveries").select("*")
-      .eq("status", "aprovada")
-      .gte("created_at", instanteCla(domingoCivil(hoje), -28))
-      .lt("created_at", semana.inicioISO);
-    for (const e of data || []) {
-      if (!hist.has(e.user_id)) hist.set(e.user_id, { gasolina: 0, sulfur: 0, madeira: 0 });
-      const h = hist.get(e.user_id);
-      h.gasolina += e.gasolina || 0; h.sulfur += e.sulfur || 0; h.madeira += e.madeira || 0;
-    }
-  } catch (erro) { console.warn("histórico indisponível no fallback:", erro); }
+  const linhasBase = (estado.ranking || []).length
+    ? estado.ranking
+    : (estado.todosPerfis || [])
+      .filter(p => p.approved && p.role !== "admin" && (p.tipo_acesso || "membro") === "membro")
+      .map(p => {
+        const resumo = resumoDiasMembro((estado.todasEntregas || []).filter(e => e.user_id === p.id), estado.metas, semana);
+        return {
+          user_id: p.id, display_name: p.display_name, codigo: p.codigo, numero_membro: p.numero_membro,
+          gasolina: resumo.hoje.gasolina, sulfur: resumo.hoje.sulfur, madeira: resumo.hoje.madeira,
+          pend_gasolina: resumo.pendenteHoje.gasolina, pend_sulfur: resumo.pendenteHoje.sulfur, pend_madeira: resumo.pendenteHoje.madeira,
+          dias_fechados: resumo.diasFechados, dias_ativos: 0
+        };
+      });
 
-  const membros = (estado.todosPerfis || []).filter(p =>
-    p.approved && p.role !== "admin" && (p.tipo_acesso || "membro") === "membro");
-  const hojeISO = dataISO(new Date());
-
-  return membros.map(p => {
-    const minhas = (estado.todasEntregas || []).filter(e => e.user_id === p.id);
-    const h = hist.get(p.id) || { gasolina: 0, sulfur: 0, madeira: 0 };
+  return linhasBase.map(l => {
     const recursos = {};
     for (const r of RECURSOS) {
       const meta = metas[r.chave] || 0;
-      const aprovado = minhas.filter(e => statusEntrega(e) === "aprovada").reduce((s, e) => s + (e[r.chave] || 0), 0);
-      const pendente = minhas.filter(e => statusEntrega(e) === "pendente").reduce((s, e) => s + (e[r.chave] || 0), 0);
-      const histRitmo = h[r.chave] / diasHist;
-      const ritmoSemana = decorridoEquiv >= 0.25 ? aprovado / decorridoEquiv : 0;
-      const ritmoBase = histRitmo > 0 && decorridoEquiv >= 1 ? 0.5 * ritmoSemana + 0.5 * histRitmo
-        : histRitmo > 0 ? histRitmo : ritmoSemana;
-      const projecao = Math.round(aprovado + ritmoBase * restanteEquiv);
+      const aprovado = Number(l[r.chave]) || 0;
+      const pendente = Number(l[`pend_${r.chave}`]) || 0;
       const falta = meta > 0 ? Math.max(meta - aprovado, 0) : null;
       const faltaCp = meta > 0 ? Math.max(meta - aprovado - pendente, 0) : null;
-      const ritmoNec = meta > 0 && restantes > 0 ? Math.ceil(falta / restantes) : null;
+      const pct = meta > 0 ? Math.min(100, Math.round((aprovado / meta) * 100)) : null;
       let risco;
       if (meta === 0) risco = "sem_meta";
       else if (aprovado >= meta) risco = "verde";
       else if (faltaCp === 0) risco = "aguardando_comando";
-      else if (restantes === 0) risco = "vermelho";
-      else if (decorridoEquiv < 1 && histRitmo === 0) risco = "observando";
-      else if (projecao >= meta * 0.98) risco = "verde";
-      else if (projecao >= meta * 0.75 || (ritmoNec !== null && ritmoNec <= Math.max(histRitmo, ritmoSemana) * 1.6)) risco = "amarelo";
-      else risco = "vermelho";
+      else if (eventoHoje) risco = "observando";
+      else if (hora < 12) risco = "observando";
+      else if (hora < 19) risco = "amarelo";
+      else if (hora < 21) risco = pct >= 75 ? "amarelo" : "vermelho";
+      else risco = pct >= 90 ? "amarelo" : "vermelho";
       recursos[r.chave] = {
         meta, aprovado, pendente, falta, falta_com_pendente: faltaCp,
-        ritmo_necessario: ritmoNec, projecao, vai_bater: meta > 0 ? projecao >= meta : null, risco
+        pct_hoje: pct, risco
       };
     }
     const riscos = RECURSOS.map(r => recursos[r.chave].risco);
@@ -1247,41 +1339,42 @@ async function calcularRitmoLocal(semana) {
       : riscos.includes("observando") ? "observando"
       : riscos.includes("aguardando_comando") ? "aguardando_comando"
       : riscos.includes("verde") ? "verde" : "sem_meta";
-    const entregouHoje = minhas.some(e => ["aprovada", "pendente"].includes(statusEntrega(e)) && dataISO(new Date(e.created_at)) === hojeISO);
-    const pendentes = minhas.filter(e => statusEntrega(e) === "pendente");
+    const fechouHoje = !semMeta && RECURSOS.every(r => (metas[r.chave] || 0) === 0 || recursos[r.chave].aprovado >= metas[r.chave]);
+    const entregouHoje = RECURSOS.some(r => recursos[r.chave].aprovado + recursos[r.chave].pendente > 0);
+    const pendentes = (estado.todasEntregas || []).filter(e => e.user_id === l.user_id && statusEntrega(e) === "pendente");
     const maisAntiga = pendentes.length ? Math.min(...pendentes.map(e => new Date(e.created_at).getTime())) : null;
-    const diasAtivos = new Set(minhas.filter(e => statusEntrega(e) === "aprovada").map(e => dataISO(new Date(e.created_at)))).size;
-    const semMeta = RECURSOS.every(r => (metas[r.chave] || 0) === 0);
-    const metaCompleta = !semMeta && RECURSOS.every(r => (metas[r.chave] || 0) === 0 || recursos[r.chave].aprovado >= metas[r.chave]);
     let acao, motivo;
-    if (semMeta) { acao = "sem_meta"; motivo = "Meta da semana ainda não definida."; }
-    else if (metaCompleta) { acao = "meta_completa"; motivo = "Meta completa. Reconhecer no grupo."; }
-    else if (riscos.includes("aguardando_comando") && !riscos.includes("amarelo") && !riscos.includes("vermelho")) { acao = "aprovar_pendente"; motivo = "O membro já entregou o que falta — aprovar a pendente, não cobrar o membro."; }
+    if (semMeta) { acao = "sem_meta"; motivo = "Meta diária ainda não definida."; }
+    else if (fechouHoje) { acao = "meta_completa"; motivo = "Fechou a meta de hoje. Reconhecer no grupo."; }
+    else if (riscos.includes("aguardando_comando") && !riscos.includes("amarelo") && !riscos.includes("vermelho")) { acao = "aprovar_pendente"; motivo = "Já entregou o que falta hoje — aprovar a pendente, não cobrar o membro."; }
     else if (eventoHoje) { acao = "nenhuma"; motivo = "Dia de evento: farm não obrigatório, não cobrar."; }
-    else if (entregouHoje && restantes > 1) { acao = "nenhuma"; motivo = "Já entregou hoje: deixar o dia correr."; }
-    else if (riscoGeral === "vermelho" || riscoGeral === "amarelo") {
+    else if ((riscoGeral === "vermelho" || riscoGeral === "amarelo") && hora >= 19) {
       acao = "cobrar_membro";
       motivo = riscoGeral === "vermelho"
-        ? (restantes <= 1 ? "Fechamento: projeção abaixo da meta e a semana acaba." : "Projeção abaixo de 75% da meta ou ritmo necessário acima da capacidade.")
-        : "No limite: um empurrão leve resolve.";
+        ? "O dia está acabando e a meta de hoje está longe — o que não entregar hoje, perdeu."
+        : "Perto de fechar: um empurrão leve resolve hoje.";
     }
-    else if (riscoGeral === "observando") { acao = "observando"; motivo = "Sem base ainda (início de semana ou membro novo)."; }
+    else if (riscoGeral === "observando") { acao = "observando"; motivo = "Ainda é cedo — deixa o dia correr."; }
     else { acao = "nenhuma"; motivo = "Em ritmo. Nada a fazer."; }
     return {
-      user_id: p.id, display_name: p.display_name, codigo: p.codigo, numero_membro: p.numero_membro,
-      semana_inicio: semana.inicioData, dias_farm_total: total, dias_decorridos: decorridos,
-      dias_restantes: restantes, evento_hoje: eventoHoje, recursos,
-      dias_ativos: diasAtivos, constancia: decorridos > 0 ? Math.round((diasAtivos / decorridos) * 100) / 100 : null,
+      user_id: l.user_id, display_name: l.display_name, codigo: l.codigo, numero_membro: l.numero_membro,
+      semana_inicio: semana.inicioData, dias_farm_total: diasFarmTotal, dias_decorridos: diasDecorridos,
+      dias_restantes: diasRestantes, evento_hoje: eventoHoje, recursos,
+      dias_fechados: l.dias_fechados || 0,
+      dias_ativos: l.dias_ativos || 0,
+      constancia: diasDecorridos > 0 ? Math.round(((l.dias_fechados || 0) / diasDecorridos) * 100) / 100 : null,
       pendente_mais_antigo_horas: maisAntiga ? Math.round(((Date.now() - maisAntiga) / 3600000) * 10) / 10 : null,
-      entregou_hoje: entregouHoje, risco_geral: riscoGeral, acao_sugerida: acao, motivo_acao: motivo
+      entregou_hoje: entregouHoje, fechou_hoje: fechouHoje, risco_geral: riscoGeral, acao_sugerida: acao, motivo_acao: motivo
     };
   }).sort((a, b) => (a.numero_membro ?? 999) - (b.numero_membro ?? 999));
 }
 
-// Fallback da meta sugerida: mesma calibração da RPC, sem mudar nada sozinha.
-async function metaSugeridaLocal(semana) {
+// Sugestão de meta DIÁRIA: mediana diária das últimas 4 semanas +
+// taxa de dias fechados da semana passada. Só sugere; quem define é a liderança.
+async function metaSugeridaDiaria(semana) {
   const mapa = {};
   const metas = estado.metas || { gasolina: 0, sulfur: 0, madeira: 0 };
+  const marcados = new Set((estado.diasSemFarm || []).map(d => d.data));
   let entregasHist = [];
   let metasSemanas = [];
   try {
@@ -1292,33 +1385,70 @@ async function metaSugeridaLocal(semana) {
     ]);
     entregasHist = r1.data || [];
     metasSemanas = r2.data || [];
-  } catch (erro) { console.warn("meta sugerida local sem histórico:", erro); }
-  const membrosIds = new Set((estado.todosPerfis || []).filter(p => p.approved && p.role !== "admin" && (p.tipo_acesso || "membro") === "membro").map(p => p.id));
-  const semanaDe = (iso) => rotuloSemanaDe(iso);
+  } catch (erro) { console.warn("meta sugerida diária sem histórico:", erro); }
+
+  const membros = (estado.todosPerfis || []).filter(p =>
+    p.approved && p.role !== "admin" && (p.tipo_acesso || "membro") === "membro");
+  const membrosIds = new Set(membros.map(p => p.id));
+  const entradaPorMembro = new Map(membros.map(p => [p.id, dataISO(new Date(p.created_at))]));
+
+  // Totais por membro-dia nas 4 semanas anteriores.
+  const porDia = new Map();
+  for (const e of entregasHist) {
+    if (!membrosIds.has(e.user_id)) continue;
+    const dia = dataISO(new Date(e.created_at));
+    const chave = `${e.user_id}|${dia}`;
+    if (!porDia.has(chave)) porDia.set(chave, { gasolina: 0, sulfur: 0, madeira: 0 });
+    const t = porDia.get(chave);
+    t.gasolina += e.gasolina || 0; t.sulfur += e.sulfur || 0; t.madeira += e.madeira || 0;
+  }
+
+  // Dias de farm das 4 semanas anteriores (sem dias de evento).
+  const domAtual = domingoCivil(partesCla());
+  const diasHist = [];
+  for (let i = 28; i >= 1; i--) {
+    const d = new Date(Date.UTC(domAtual.ano, domAtual.mes - 1, domAtual.dia - i));
+    const iso = civilISO(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    if (!marcados.has(iso)) diasHist.push(iso);
+  }
+  const semanaPassada = metasSemanas[0] || null;
+  const diasSemanaPassada = semanaPassada
+    ? diasHist.filter(iso => iso >= semanaPassada.week_start && iso < semana.inicioData)
+    : [];
+
   for (const r of RECURSOS) {
     const metaAtual = metas[r.chave] || 0;
-    const totais = new Map();
-    for (const e of entregasHist) {
-      if (!membrosIds.has(e.user_id)) continue;
-      const chave = `${e.user_id}|${semanaDe(e.created_at)}`;
-      totais.set(chave, (totais.get(chave) || 0) + (e[r.chave] || 0));
+    const valores = [];
+    for (const p of membros) {
+      const entrada = entradaPorMembro.get(p.id);
+      for (const dia of diasHist) {
+        if (entrada && dia < entrada) continue;
+        valores.push(porDia.get(`${p.id}|${dia}`)?.[r.chave] || 0);
+      }
     }
-    const valores = [...totais.values()].sort((a, b) => a - b);
+    valores.sort((a, b) => a - b);
     const mediana = valores.length
       ? (valores.length % 2 ? valores[(valores.length - 1) / 2] : (valores[valores.length / 2 - 1] + valores[valores.length / 2]) / 2)
       : null;
-    const metaSemanaPassada = metasSemanas[0]?.[r.chave] || 0;
     let taxa = null;
-    if (metasSemanas[0] && metaSemanaPassada > 0) {
-      const rotuloPassada = semanaDe(`${metasSemanas[0].week_start}T12:00:00`);
-      const daSemana = [...totais.entries()].filter(([k]) => k.endsWith(`|${rotuloPassada}`)).map(([, v]) => v);
-      if (daSemana.length) taxa = daSemana.filter(v => v >= metaSemanaPassada).length / daSemana.length;
+    const metaPassada = semanaPassada?.[r.chave] || 0;
+    if (semanaPassada && metaPassada > 0 && diasSemanaPassada.length) {
+      let total = 0, bateram = 0;
+      for (const p of membros) {
+        const entrada = entradaPorMembro.get(p.id);
+        for (const dia of diasSemanaPassada) {
+          if (entrada && dia < entrada) continue;
+          total++;
+          if ((porDia.get(`${p.id}|${dia}`)?.[r.chave] || 0) >= metaPassada) bateram++;
+        }
+      }
+      if (total) taxa = bateram / total;
     }
     let sugerida, motivo;
-    if (metaAtual === 0) { sugerida = Math.round(mediana || 0); motivo = "Sem meta atual: sugerida = mediana das últimas 4 semanas."; }
-    else if (taxa !== null && taxa >= 0.8 && (mediana || 0) > metaAtual * 1.2) { sugerida = Math.round(metaAtual * 1.1); motivo = "Quase todos bateram com folga: sobe 10%."; }
-    else if (taxa !== null && taxa < 0.34) { sugerida = Math.round(metaAtual * 0.9); motivo = "Menos de 1/3 bateu: desce 10% pra não desanimar."; }
-    else { sugerida = metaAtual; motivo = "Meta calibrada: mantém."; }
+    if (metaAtual === 0) { sugerida = Math.round(mediana || 0); motivo = "Sem meta atual: sugerida = mediana diária das últimas 4 semanas."; }
+    else if (taxa !== null && taxa >= 0.8 && (mediana || 0) > metaAtual * 1.2) { sugerida = Math.round(metaAtual * 1.1); motivo = "Quase todos os dias fecharam com folga: sobe 10%."; }
+    else if (taxa !== null && taxa < 0.34) { sugerida = Math.round(metaAtual * 0.9); motivo = "Menos de 1/3 dos dias fecharam: desce 10% pra não desanimar."; }
+    else { sugerida = metaAtual; motivo = "Meta diária calibrada: mantém."; }
     mapa[r.chave] = { recurso: r.chave, meta_atual: metaAtual, mediana_4sem: mediana, taxa_bateram: taxa, meta_sugerida: sugerida, motivo };
   }
   return mapa;
@@ -1344,24 +1474,15 @@ function piorRecurso(linha) {
       || (linha.recursos[b.chave].falta || 0) - (linha.recursos[a.chave].falta || 0))[0] || null;
 }
 
-// Janelas de cobrança (Fortaleza): qua 19h leve, sex 19h firme, sáb 10h fechamento, sáb 18h última chance.
+// Janelas de cobrança do DIA (Fortaleza): 19h leve, 20h firme, 22h última chance.
 function janelaCobranca() {
   const a = agoraCla();
   const h = a.hora + a.minuto / 60;
-  if (diaSemFarmHoje()) return { ativa: false, evento: true, proxima: proximaJanela(a) };
-  if (a.diaSemana === 3 && h >= 19) return { ativa: true, tipo: "leve", rotulo: "quarta 19h" };
-  if (a.diaSemana === 5 && h >= 19) return { ativa: true, tipo: "firme", rotulo: "sexta 19h" };
-  if (a.diaSemana === 6 && h >= 18) return { ativa: true, tipo: "ultima", rotulo: "sábado 18h" };
-  if (a.diaSemana === 6 && h >= 10) return { ativa: true, tipo: "fechamento", rotulo: "sábado 10h" };
-  return { ativa: false, proxima: proximaJanela(a) };
-}
-function proximaJanela(a) {
-  const h = a.hora + a.minuto / 60;
-  if (a.diaSemana < 3 || (a.diaSemana === 3 && h < 19)) return "quarta 19h";
-  if (a.diaSemana === 4 || (a.diaSemana === 5 && h < 19)) return "sexta 19h";
-  if (a.diaSemana === 6 && h < 10) return "sábado 10h";
-  if (a.diaSemana === 6 && h < 18) return "sábado 18h";
-  return "quarta 19h";
+  if (diaSemFarmHoje()) return { ativa: false, evento: true, proxima: "amanhã 19h" };
+  if (h >= 22) return { ativa: true, tipo: "ultima", rotulo: "hoje 22h" };
+  if (h >= 20) return { ativa: true, tipo: "firme", rotulo: "hoje 20h" };
+  if (h >= 19) return { ativa: true, tipo: "leve", rotulo: "hoje 19h" };
+  return { ativa: false, proxima: "hoje 19h" };
 }
 
 function textoCobrancaLideranca(linha, tipo) {
@@ -1371,16 +1492,27 @@ function textoCobrancaLideranca(linha, tipo) {
   const falta = d?.falta ?? 0;
   const meta = d?.meta ?? 0;
   const recurso = r ? `${r.emoji} ${r.rotulo}` : "";
+  const dias = `${linha.dias_fechados || 0} de ${linha.dias_decorridos || 0} dias fechados na semana`;
   if (tipo === "leve") {
-    return `💀 Farm da semana — meta ${meta} de ${recurso}\n${nome}, faltam ${falta} pra você fechar. Sem pressa, mas não deixa pro sábado.${d?.ritmo_necessario ? `\nNo ritmo de ${d.ritmo_necessario}/dia fecha tranquilo.` : ""}\nRegistra as entregas no site: https://deadfarm.vercel.app`;
+    return `💀 Farm de hoje — meta diária ${meta} de ${recurso}
+${nome}, faltam ${falta} pra você fechar hoje. A meta zera à meia-noite: o que não entregar hoje, perdeu.
+${dias}.
+Registra as entregas no site: https://deadfarm.vercel.app`;
   }
   if (tipo === "firme") {
-    return `⚠️ ${nome}, seu farm está parado: faltam ${falta} de ${meta} de ${recurso}.\nA semana fecha sábado. Quem não entrega, fica pra trás no ranking e no clã.\nRegistra no site: https://deadfarm.vercel.app`;
+    return `⚠️ ${nome}, faltam ${falta} de ${meta} de ${recurso} pra fechar a meta de hoje.
+Não deixa pra amanhã: amanhã a meta zera e começa outra. ${dias}.
+Registra no site: https://deadfarm.vercel.app`;
   }
   if (tipo === "ultima") {
-    return `⏰ ${nome}, faltam ${falta} de ${recurso} e a semana fecha hoje. Entrega agora ou a semana fecha devendo.\nRegistra no site: https://deadfarm.vercel.app`;
+    return `⏰ ${nome}, faltam ${falta} de ${recurso} e o dia está acabando. Entrega agora ou hoje fecha devendo.
+Registra no site: https://deadfarm.vercel.app`;
   }
-  return `💀 FECHAMENTO DA SEMANA — DEAD FARM\nMeta: ${meta} de ${recurso} · Semana fecha HOJE (sábado).\n${nome}, faltam ${falta}. Última chance: entrega, registra no site e avisa o Comando.\nSemana que vem começa domingo, do zero.\nhttps://deadfarm.vercel.app`;
+  return `💀 FECHAMENTO DA SEMANA — DEAD FARM
+Meta diária: ${meta} de ${recurso} · Semana fecha HOJE (sábado).
+${nome}, faltam ${falta} hoje. Você fechou ${dias}. Última chance: entrega, registra no site e avisa o Comando.
+Semana que vem começa domingo, do zero.
+https://deadfarm.vercel.app`;
 }
 
 function textoFechamentoSabado() {
@@ -1388,13 +1520,18 @@ function textoFechamentoSabado() {
   const metas = estado.metas || {};
   const partes = [`💀 FECHAMENTO DA SEMANA — DEAD FARM`];
   const metasTxt = RECURSOS.filter(r => (metas[r.chave] || 0) > 0).map(r => `${r.emoji} ${metas[r.chave]}`).join(" · ");
-  if (metasTxt) partes.push(`Meta: ${metasTxt} · Semana fecha HOJE (sábado).`);
-  const bateram = linhas.filter(l => l.acao_sugerida === "meta_completa");
-  const devendo = linhas.filter(l => ["vermelho", "amarelo"].includes(l.risco_geral));
-  if (bateram.length) partes.push(`✅ Fecharam a meta: ${bateram.map(l => l.display_name).join(", ")}`);
+  if (metasTxt) partes.push(`Meta diária: ${metasTxt} por dia · Semana fecha HOJE (sábado).`);
+  const perfeitos = linhas.filter(l => l.dias_farm_total > 0 && l.dias_fechados >= l.dias_farm_total);
+  const fecharamHoje = linhas.filter(l => l.fechou_hoje);
+  const devendo = linhas.filter(l => !l.fechou_hoje && ["vermelho", "amarelo"].includes(l.risco_geral));
+  if (perfeitos.length) partes.push(`🏆 Fecharam todos os dias: ${perfeitos.map(l => l.display_name).join(", ")}`);
+  if (fecharamHoje.length) partes.push(`✅ Fecharam hoje: ${fecharamHoje.map(l => l.display_name).join(", ")}`);
+  for (const l of linhas) {
+    partes.push(`📅 ${l.display_name}: ${l.dias_fechados} de ${l.dias_farm_total} dias fechados`);
+  }
   for (const l of devendo) {
     const r = piorRecurso(l);
-    if (r) partes.push(`${l.display_name}, faltam ${l.recursos[r.chave].falta} de ${r.emoji} ${r.rotulo}. Última chance: entrega, registra no site e avisa o Comando.`);
+    if (r) partes.push(`${l.display_name}, faltam ${l.recursos[r.chave].falta} de ${r.emoji} ${r.rotulo} hoje. Última chance: entrega, registra no site e avisa o Comando.`);
   }
   const aguardando = linhas.filter(l => l.risco_geral === "aguardando_comando");
   if (aguardando.length) partes.push(`⏳ Já entregaram e aguardam aprovação: ${aguardando.map(l => l.display_name).join(", ")}`);
@@ -1415,15 +1552,15 @@ function renderizarLideranca() {
   const linhas = estado.ritmoLideranca || [];
   const janela = janelaCobranca();
 
-  // 1) Ritmo da semana
+  // 1) Ritmo de hoje
   if (!estado.metas) {
-    caixaRitmo.innerHTML = `<p class="vazio">Meta da semana ainda não definida — sem meta, não tem ritmo pra medir.</p>
+    caixaRitmo.innerHTML = `<p class="vazio">Meta diária ainda não definida — sem meta, não tem ritmo pra medir.</p>
       <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>`;
   } else if (!linhas.length) {
     caixaRitmo.innerHTML = `<p class="vazio">Nenhum membro ativo pra medir ainda.</p>`;
   } else {
     caixaRitmo.innerHTML = `
-      <p class="dica">Semana ${escapar(semanaAtual().texto)} · ${linhas[0].dias_restantes} ${linhas[0].dias_restantes === 1 ? "dia" : "dias"} de farm restantes${linhas[0].evento_hoje ? " · hoje é dia de evento 🎉" : ""}</p>
+      <p class="dica">Hoje · ${linhas[0].dias_decorridos} de ${linhas[0].dias_farm_total} dias de farm decorridos na semana${linhas[0].evento_hoje ? " · hoje é dia de evento 🎉" : ""} · a meta zera à meia-noite</p>
       ${linhas.map(l => `
         <div class="lideranca-membro">
           <div class="lideranca-membro-topo">
@@ -1432,9 +1569,9 @@ function renderizarLideranca() {
           </div>
           ${RECURSOS.filter(r => (l.recursos?.[r.chave]?.meta || 0) > 0).map(r => {
             const d = l.recursos[r.chave];
-            return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: <strong>${d.aprovado}/${d.meta}</strong>${d.pendente ? ` · ⏳ ${d.pendente} pendente` : ""}${d.falta ? ` · falta <strong>${d.falta}</strong>` : " · ✅ fechou"}${d.ritmo_necessario && d.falta ? ` · ritmo ${d.ritmo_necessario}/dia` : ""} · projeção ~${d.projecao} ${seloRisco(d.risco)}</p>`;
+            return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: <strong>${d.aprovado}/${d.meta}</strong> hoje${d.pendente ? ` · ⏳ ${d.pendente} pendente` : ""}${d.falta ? ` · falta <strong>${d.falta}</strong>` : " · ✅ fechou"} ${seloRisco(d.risco)}</p>`;
           }).join("")}
-          <p class="quando">${l.dias_ativos} ${l.dias_ativos === 1 ? "dia ativo" : "dias ativos"}${l.entregou_hoje ? " · entregou hoje ✓" : ""}${l.pendente_mais_antigo_horas ? ` · pendente há ${l.pendente_mais_antigo_horas}h` : ""}</p>
+          <p class="quando">📅 ${l.dias_fechados} de ${l.dias_decorridos} dias fechados${l.entregou_hoje ? " · entregou hoje ✓" : ""}${l.pendente_mais_antigo_horas ? ` · pendente há ${l.pendente_mais_antigo_horas}h` : ""}</p>
         </div>`).join("")}`;
   }
 
@@ -1446,7 +1583,7 @@ function renderizarLideranca() {
       itensEmpurrao.push(`
         <div class="lideranca-membro">
           <div class="lideranca-membro-topo"><span class="quem">⏳ ${escapar(l.display_name)}</span>${seloRisco("aguardando_comando")}</div>
-          <p class="dica">Já entregou o que falta — aprova as entregas de ${escapar(l.display_name)}, não cobra o membro.</p>
+          <p class="dica">Já entregou o que falta hoje — aprova as entregas de ${escapar(l.display_name)}, não cobra o membro.</p>
           <div class="acoes"><button type="button" class="btn btn-mini btn-aprovar" data-ir-painel="painel-aprovar-entregas">Aprovar entregas</button></div>
         </div>`);
       continue;
@@ -1456,7 +1593,7 @@ function renderizarLideranca() {
       itensEmpurrao.push(`
         <div class="lideranca-membro">
           <div class="lideranca-membro-topo"><span class="quem">✅ ${escapar(l.display_name)}</span>${seloRisco("verde")}</div>
-          <p class="dica">Fechou a meta da semana. Reconhecer também é liderança.</p>
+          <p class="dica">Fechou a meta de hoje. Reconhecer também é liderança.</p>
           <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-copiar-reconhecimento="${l.user_id}">Copiar reconhecimento</button></div>
         </div>`);
       continue;
@@ -1467,19 +1604,17 @@ function renderizarLideranca() {
     let acaoHtml;
     if (janela.evento) {
       acaoHtml = `<p class="dica">🎉 Hoje é dia de evento — farm não obrigatório. Sem cobrança.</p>`;
-    } else if (l.entregou_hoje && (l.dias_restantes ?? 0) > 1) {
-      acaoHtml = `<p class="dica">Já entregou hoje — deixa o dia correr. Sem cobrança.</p>`;
     } else if (!janela.ativa) {
       acaoHtml = `<p class="dica">Fora da janela de cobrança — próximo momento: <strong>${janela.proxima}</strong>.</p>`;
     } else if (janela.tipo === "ultima" && l.risco_geral !== "vermelho") {
-      acaoHtml = `<p class="dica">Janela de última chance (sábado 18h) é só pra risco 🔴.</p>`;
+      acaoHtml = `<p class="dica">Janela de última chance (22h) é só pra risco 🔴.</p>`;
     } else {
       acaoHtml = `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-copiar-cobranca-lideranca="${l.user_id}">Copiar cobrança (${janela.rotulo})</button></div>`;
     }
     itensEmpurrao.push(`
       <div class="lideranca-membro">
         <div class="lideranca-membro-topo"><span class="quem">${escapar(l.display_name)}</span>${seloRisco(l.risco_geral)}</div>
-        <p class="dica">${d ? `Faltam <strong>${d.falta}</strong> de ${r.svg} ${r.rotulo} (projeção ~${d.projecao} de ${d.meta}).` : ""} ${escapar(l.motivo_acao || "")}</p>
+        <p class="dica">${d ? `Faltam <strong>${d.falta}</strong> de ${r.svg} ${r.rotulo} pra fechar hoje (${d.aprovado}/${d.meta}).` : ""} ${escapar(l.motivo_acao || "")}</p>
         ${acaoHtml}
       </div>`);
   }
@@ -1500,7 +1635,7 @@ function renderizarLideranca() {
       ${RECURSOS.map(r => {
         const s = sug[r.chave];
         if (!s) return "";
-        return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: atual <strong>${s.meta_atual}</strong> → sugerida <strong>${s.meta_sugerida}</strong><br><span class="quando">${escapar(s.motivo || "")}</span></p>`;
+        return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: atual <strong>${s.meta_atual}/dia</strong> → sugerida <strong>${s.meta_sugerida}/dia</strong><br><span class="quando">${escapar(s.motivo || "")}</span></p>`;
       }).join("")}
       <p class="dica"><strong>Sugestão automática. Quem define a meta é a liderança.</strong> O botão só pré-preenche o formulário de Metas — nada é salvo sem você conferir e salvar.</p>
       <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-usar-meta-sugerida="1">Usar como base em Metas (semana de ${proxTxt})</button></div>`;
@@ -1510,7 +1645,7 @@ function renderizarLideranca() {
   const caixaSug = el("lideranca-sugestoes");
   const cartoes = [];
   if (!estado.metas) {
-    cartoes.push(`<div class="lideranca-membro"><p class="dica">🎯 <strong>Meta da semana não definida.</strong> Define em Metas pra o ritmo aparecer.</p>
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">🎯 <strong>Meta diária não definida.</strong> Define em Metas pra o ritmo aparecer.</p>
       <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div></div>`);
   }
   const fichasPendentes = (estado.registros || []).filter(r =>
@@ -1566,29 +1701,36 @@ function renderizarTudo(admin) {
     : `<option value="">Nenhum Comando cadastrado ainda</option>`;
   if (liderSelecionado) seletorLider.value = liderSelecionado;
 
-  // Meu progresso (só aprovadas contam; pendentes aparecem à parte)
-  const meuTotal = somarEntregas(estado.minhasEntregas);
-  const meuPendente = somarPendentes(estado.minhasEntregas);
+  // Meu progresso de HOJE (só aprovadas de hoje contam; a meta zera à meia-noite)
+  const meuResumo = resumoDiasMembro(estado.minhasEntregas, estado.metas, semanaAtual());
+  const meuTotal = meuResumo.hoje;
+  const meuPendente = meuResumo.pendenteHoje;
   const temPendente = meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira > 0;
-  const faltaGasolina = estado.metas ? Math.max((estado.metas.gasolina || 0) - meuTotal.gasolina, 0) : 0;
-  const diasFarm = diasFarmRestantes();
-  const linhaRitmo = estado.metas && faltaGasolina > 0
-    ? (diasFarm > 0
-      ? `<p class="dica">📅 Ritmo: <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${Math.ceil(faltaGasolina / diasFarm)}/dia · ${diasFarm === 1 ? "resta 1 dia" : `restam ${diasFarm} dias`} de farm</p>`
-      : `<p class="dica">📅 Não restam dias de farm nesta semana (dias de evento não contam).</p>`)
-    : "";
-  el("meu-progresso").innerHTML = htmlProgresso(meuTotal, estado.metas, meuPendente) +
+  const meuProg = progressoDe(meuTotal, estado.metas);
+  const linhaDias = `<p class="dica">📅 Dias fechados nesta semana: <strong>${meuResumo.diasFechados} de ${meuResumo.diasFarmDecorridos}</strong> dias de farm até hoje · a meta zera à meia-noite</p>`;
+  el("meu-progresso").innerHTML = (eventoHoje
+      ? `<p class="vazio">🎉 Hoje é dia de evento — a meta de hoje não é obrigatória.</p>` + htmlEntregueSimples(meuTotal)
+      : htmlProgresso(meuTotal, estado.metas, meuPendente)) +
     (temPendente
-      ? `<p class="dica">⏳ Aguardando aprovação do Comando: <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${meuPendente.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${meuPendente.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${meuPendente.madeira} (ainda não conta pra meta)</p>`
-      : "") + linhaRitmo;
+      ? `<p class="dica">⏳ Aguardando aprovação do Comando: <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${meuPendente.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${meuPendente.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${meuPendente.madeira} (ainda não conta pra meta de hoje)</p>`
+      : "") + linhaDias;
 
   // Resumo rápido no topo do Registrar + dica de ID faltando
   const resumoRapido = el("resumo-rapido");
   if (resumoRapido) {
     if (estado.metas) {
-      const ritmo = diasFarm > 0 && faltaGasolina > 0 ? ` · ritmo <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${Math.ceil(faltaGasolina / diasFarm)}/dia` : "";
       const aguardando = temPendente ? ` · ⏳ ${meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira} aguardando` : "";
-      resumoRapido.innerHTML = `<img class="icone-recurso" src="icone-gasolina.png" alt=""> ${meuTotal.gasolina} de ${estado.metas.gasolina || 0} · falta ${faltaGasolina}${ritmo}${aguardando} — ver progresso ›`;
+      if (eventoHoje) {
+        resumoRapido.innerHTML = `🎉 Hoje é dia de evento — meta não obrigatória · ${meuResumo.diasFechados} dias fechados — ver progresso ›`;
+      } else if (meuProg.status === "completo") {
+        resumoRapido.innerHTML = `✅ Meta de hoje fechada · ${meuResumo.diasFechados} dias fechados na semana${aguardando} — ver progresso ›`;
+      } else {
+        const faltas = RECURSOS.map(r => {
+          const falta = Math.max((estado.metas[r.chave] || 0) - (meuTotal[r.chave] || 0), 0);
+          return falta > 0 ? `${r.svg} ${falta}` : "";
+        }).filter(Boolean).join(" · ");
+        resumoRapido.innerHTML = `Hoje: ${meuProg.pct}% · falta ${faltas} · ${meuResumo.diasFechados} dias fechados${aguardando} — ver progresso ›`;
+      }
       resumoRapido.classList.remove("oculto");
     } else resumoRapido.classList.add("oculto");
   }
@@ -1639,13 +1781,14 @@ function renderizarTudo(admin) {
   // Quem farma são os membros; o Comando recebe e aprova.
   const membrosFarm = aprovados.filter(p => p.role !== "admin" && p.tipo_acesso !== "seguidor");
   const linhasMembros = membrosFarm.map(p => {
-    const total = somarEntregas(entregasPorMembro.get(p.id) || []);
-    const prog = progressoDe(total, estado.metas);
-    return { perfil: p, total, prog };
+    const resumo = resumoDiasMembro(entregasPorMembro.get(p.id) || [], estado.metas, semanaAtual());
+    const prog = progressoDe(resumo.hoje, estado.metas);
+    return { perfil: p, total: resumo.hoje, totalSemana: resumo.totalSemana, prog, diasFechados: resumo.diasFechados, diasFarmDecorridos: resumo.diasFarmDecorridos };
   });
 
   const totalCla = somarEntregas(estado.todasEntregas);
   const completos = linhasMembros.filter(l => l.prog.status === "completo").length;
+  const totalDiasFechados = linhasMembros.reduce((s, l) => s + l.diasFechados, 0);
 
   const entregasPendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente");
 
@@ -1665,15 +1808,15 @@ function renderizarTudo(admin) {
       ${RECURSOS.map(r => `
         <div class="resumo-numero">
           <span class="valor">${totalCla[r.chave]}</span>
-          <span class="legenda">${r.svg} ${r.rotulo} entregue</span>
+          <span class="legenda">${r.svg} ${r.rotulo} na semana</span>
         </div>`).join("")}
     </div>
     <p class="resumo-membros">
-      <strong>${completos}</strong> de <strong>${membrosFarm.length}</strong> membros completaram a meta da semana.
+      <strong>${completos}</strong> de <strong>${membrosFarm.length}</strong> membros fecharam a meta de hoje. Na semana, o clã soma <strong>${totalDiasFechados}</strong> dias fechados.
       <br>👀 <strong>${seguidores.length}</strong> ${seguidores.length === 1 ? "seguidor" : "seguidores"} acompanhando o clã.
       ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> ${entregasPendentes.length === 1 ? "entrega" : "entregas"} aguardando sua aprovação (aba Aprovar entregas).` : ""}
       ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> ${pendentes.length === 1 ? "cadastro" : "cadastros"} aguardando aprovação.` : ""}
-      ${estado.metas ? "" : `<br>⚠️ As metas desta semana ainda não foram definidas. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta da semana passada</button>` : ""}`}
+      ${estado.metas ? "" : `<br>⚠️ A meta diária desta semana ainda não foi definida. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta diária da semana passada</button>` : ""}`}
     </p>
     ${porLider.size ? `
     <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
@@ -1751,7 +1894,7 @@ function renderizarTudo(admin) {
   el("tabela-membros").innerHTML = membrosFarm.length ? `
     <div class="tabela-wrap"><table>
       <thead><tr>
-        <th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira</th><th>Progresso</th><th>Status</th>
+        <th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina hoje</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur hoje</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira hoje</th><th>Progresso hoje</th><th>Dias fechados</th><th>Status</th>
       </tr></thead>
       <tbody>
         ${linhasMembros.map(l => `
@@ -1764,7 +1907,8 @@ function renderizarTudo(admin) {
               const falta = Math.max(meta - feito, 0);
               return `<td data-label="${r.emoji} ${r.rotulo}">${feito}/${meta} ${falta > 0 ? `<span class="falta">(falta ${falta})</span>` : `<span class="ok">✓</span>`}</td>`;
             }).join("")}
-            <td data-label="Progresso">${estado.metas ? l.prog.pct + "%" : "—"}</td>
+            <td data-label="Progresso hoje">${estado.metas ? l.prog.pct + "%" : "—"}</td>
+            <td data-label="Dias fechados">${l.diasFechados}/${l.diasFarmDecorridos}</td>
             <td data-label="Status"><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span></td>
           </tr>`).join("")}
       </tbody>
@@ -1855,7 +1999,7 @@ function renderizarTudo(admin) {
     const mostrarRepetir = !estado.metas && Boolean(estado.metasAnteriores);
     btnRepetir.classList.toggle("oculto", !mostrarRepetir);
     el("meta-origem").textContent = estado.metasAnteriores
-      ? `Meta da semana de ${estado.metasAnteriores.week_start.split("-").reverse().join("/")}: ⛽ ${estado.metasAnteriores.gasolina} · 🧪 ${estado.metasAnteriores.sulfur} · 🪵 ${estado.metasAnteriores.madeira}${estado.metas ? "" : " (ainda não salva nesta semana)"}`
+      ? `Meta diária da semana de ${estado.metasAnteriores.week_start.split("-").reverse().join("/")}: ⛽ ${estado.metasAnteriores.gasolina} · 🧪 ${estado.metasAnteriores.sulfur} · 🪵 ${estado.metasAnteriores.madeira} por dia${estado.metas ? "" : " (ainda não salva nesta semana)"}`
       : "";
   }
   el("meta-gasolina").value = estado.metas?.gasolina ?? 0;
@@ -2330,7 +2474,7 @@ el("form-nova-patente")?.addEventListener("submit", async (ev) => {
   el("ok-patente").textContent = editandoId ? `Patente ${nome} salva! ✅` : `Patente ${nome} criada! ✅ Configure as permissões dela acima.`;
 });
 
-// ---------- ranking da semana ----------
+// ---------- ranking de hoje ----------
 
 function renderizarRanking() {
   const caixa = el("ranking-semana");
@@ -2341,10 +2485,11 @@ function renderizarRanking() {
   }
   if (!estado.ranking.length) {
     caixa.innerHTML = ehSeguidor
-      ? `<p class="vazio">Ninguém pontuou ainda nesta semana. Assim que o Comando aprovar entregas, o ranking aparece aqui. 💀</p>`
-      : `<p class="vazio">Ninguém pontuou ainda nesta semana — registra a primeira entrega e sai na frente! 💀<br><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar entrega</button></p>`;
+      ? `<p class="vazio">Ninguém pontuou ainda. Assim que o Comando aprovar entregas, o ranking aparece aqui. 💀</p>`
+      : `<p class="vazio">Ninguém pontuou ainda hoje — registra a primeira entrega e sai na frente! 💀<br><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar entrega</button></p>`;
     return;
   }
+  const eventoHoje = Boolean(diaSemFarmHoje());
   const linhas = estado.ranking
     .filter(r => !(estado.perfil?.role === "admin" && r.user_id === estado.usuario.id))
     .map(r => {
@@ -2353,11 +2498,19 @@ function renderizarRanking() {
       sulfur: Number(r.sulfur) || 0,
       madeira: Number(r.madeira) || 0
     };
+    const totalSemana = {
+      gasolina: Number(r.semana_gasolina) || 0,
+      sulfur: Number(r.semana_sulfur) || 0,
+      madeira: Number(r.semana_madeira) || 0
+    };
     const soma = total.gasolina + total.sulfur + total.madeira;
-    const prog = progressoDe(total, estado.metas);
-    return { ...r, total, soma, prog };
+    const somaSemana = totalSemana.gasolina + totalSemana.sulfur + totalSemana.madeira;
+    const pendHoje = (Number(r.pend_gasolina) || 0) + (Number(r.pend_sulfur) || 0) + (Number(r.pend_madeira) || 0);
+    let prog = progressoDe(total, estado.metas);
+    if (eventoHoje && estado.metas) prog = { ...prog, rotuloStatus: "Evento hoje" };
+    return { ...r, total, totalSemana, soma, somaSemana, pendHoje, prog };
   }).sort((a, b) =>
-    (estado.metas ? b.prog.pct - a.prog.pct : 0) ||
+    (estado.metas ? (eventoHoje ? (b.dias_fechados || 0) - (a.dias_fechados || 0) || b.prog.pct - a.prog.pct : b.prog.pct - a.prog.pct || (b.dias_fechados || 0) - (a.dias_fechados || 0)) : b.somaSemana - a.somaSemana) ||
     b.soma - a.soma ||
     a.display_name.localeCompare(b.display_name)
   );
@@ -2367,27 +2520,23 @@ function renderizarRanking() {
   const podio = linhas.slice(0, 3);
   const resto = linhas.slice(3);
 
-  const pendentePorUsuario = new Map();
-  for (const e of [...(estado.todasEntregas || []), ...(estado.minhasEntregas || [])]) {
-    if (statusEntrega(e) !== "pendente") continue;
-    pendentePorUsuario.set(e.user_id, (pendentePorUsuario.get(e.user_id) || 0) + (e.gasolina || 0) + (e.sulfur || 0) + (e.madeira || 0));
-  }
   const itemHtml = (l, posicao) => `
     <li class="${l.user_id === estado.usuario.id ? "ranking-voce" : ""}">
       <div class="ranking-main">
         <div class="ranking-nome">
-          <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.codigo ? `<span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : ""}${(l.patente || l.cargo) ? seloCargo(l.patente || l.cargo) : ""}${l.user_id === estado.usuario.id ? `<span class="status status-completo">Você</span>` : ""}${pendentePorUsuario.get(l.user_id) ? `<span class="status status-andamento">⏳ ${pendentePorUsuario.get(l.user_id)} aguardando</span>` : ""}
+          <span class="quem">${medalhas[posicao] || `${posicao + 1}º`} ${escapar(l.display_name)}</span>${l.codigo ? `<span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : ""}${(l.patente || l.cargo) ? seloCargo(l.patente || l.cargo) : ""}${l.user_id === estado.usuario.id ? `<span class="status status-completo">Você</span>` : ""}${l.pendHoje ? `<span class="status status-andamento">⏳ ${l.pendHoje} aguardando</span>` : ""}
         </div>
-        <span class="valores">${RECURSOS.map(r => `${r.svg} ${l.total[r.chave]}`).join(" · ")}</span>
-        ${estado.metas ? `<div class="ranking-barra" role="img" aria-label="${l.prog.pct}% da meta"><span class="ranking-barra-fill status-${l.prog.status}" style="width:${Math.min(100, l.prog.pct)}%"></span></div>` : ""}
+        <span class="valores">${RECURSOS.map(r => `${r.svg} ${(estado.metas ? l.total : l.totalSemana)[r.chave]}`).join(" · ")}</span>
+        <span class="ranking-dias">📅 ${l.dias_fechados || 0} de ${l.dias_farm_decorridos || 0} dias fechados na semana</span>
+        ${estado.metas ? `<div class="ranking-barra" role="img" aria-label="${l.prog.pct}% da meta de hoje"><span class="ranking-barra-fill status-${l.prog.status}" style="width:${Math.min(100, l.prog.pct)}%"></span></div>` : ""}
       </div>
       <div class="ranking-pct">
-        ${estado.metas ? `<span class="anel anel-mini status-${l.prog.status}" style="--pct:${Math.min(100, l.prog.pct)}" role="img" aria-label="${l.prog.pct}% da meta"><span class="anel-centro">${l.prog.pct}%</span></span><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.soma}</span>`}
+        ${estado.metas ? `<span class="anel anel-mini status-${l.prog.status}" style="--pct:${Math.min(100, l.prog.pct)}" role="img" aria-label="${l.prog.pct}% da meta de hoje"><span class="anel-centro">${l.prog.pct}%</span></span><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.somaSemana}</span>`}
       </div>
     </li>`;
 
   caixa.innerHTML = `
-    ${estado.metas ? "" : `<p class="dica">Sem meta definida nesta semana — o ranking é pelo total entregue.</p>`}
+    ${estado.metas ? `<p class="dica">Meta de hoje por membro: ${RECURSOS.map(r => `${r.svg} ${estado.metas[r.chave]}`).join(" · ")} · zera à meia-noite</p>` : `<p class="dica">Sem meta diária definida nesta semana — o ranking é pelo total entregue na semana.</p>`}
     <ul class="lista ranking-lista">
       ${podio.map((l, i) => itemHtml(l, i)).join("")}
       ${resto.map((l, i) => itemHtml(l, i + 3)).join("")}
@@ -2433,7 +2582,7 @@ async function carregarSemanaAnterior(desloc, admin) {
     if (!admin) consulta = consulta.eq("user_id", estado.usuario.id);
     const { data, error } = await consulta;
     if (error) throw error;
-    estado.semanaAnterior = { offset: desloc, metas, entregas: data || [], texto: semana.texto };
+    estado.semanaAnterior = { offset: desloc, metas, entregas: data || [], texto: semana.texto, semana };
     renderizarSemanaAnterior(admin);
   } catch (erro) {
     console.error(erro);
@@ -2446,12 +2595,37 @@ function renderizarSemanaAnterior(admin) {
   const dados = estado.semanaAnterior;
   if (!dados) { caixa.innerHTML = ""; return; }
   const { metas, entregas } = dados;
+  const semana = dados.semana || semanaComDeslocamento(dados.offset || 1);
+  const dias = diasDaSemana(semana).filter(d => d.farm);
+  const nomesDias = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  const rotuloDia = (iso) => {
+    const [a, m, d] = iso.split("-").map(Number);
+    return `${nomesDias[new Date(Date.UTC(a, m - 1, d)).getUTCDay()]} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+  };
+  const metaTxt = metas
+    ? `<p class="dica">Meta diária daquela semana: ${RECURSOS.map(r => `${r.svg} ${metas[r.chave]}`).join(" · ")} por dia.</p>`
+    : `<p class="dica">Naquela semana não havia meta diária definida.</p>`;
 
   if (!admin) {
-    const meuTotal = somarEntregas(entregas);
+    const resumo = resumoDiasMembro(entregas, metas, semana);
+    const diasHtml = diasDaSemana(semana).map(d => {
+      const total = resumo.mapa.get(d.iso)?.aprovado || { gasolina: 0, sulfur: 0, madeira: 0 };
+      const fechou = d.farm && diaFechado(total, metas);
+      return `<li><div>
+        <span class="quem">${rotuloDia(d.iso)}</span>
+        ${!d.farm
+          ? `<span class="status status-sem-meta">🎉 dia de evento</span>`
+          : fechou
+            ? `<span class="status status-completo">✅ fechou</span>`
+            : `<span class="status status-nao-iniciou">não fechou</span>`}
+        <br><span class="valores">${RECURSOS.map(r => `${r.svg} ${total[r.chave]}`).join(" · ")}</span>
+      </div></li>`;
+    }).join("");
     caixa.innerHTML = `
       <h3 class="subtitulo-secao">Meu farm (${dados.texto})</h3>
-      ${htmlProgresso(meuTotal, metas, somarPendentes(entregas))}
+      ${metaTxt}
+      <p class="dica">📅 Dias fechados: <strong>${resumo.diasFechados} de ${dias.length}</strong></p>
+      <ul class="lista">${diasHtml}</ul>
       <h3 class="subtitulo-secao">Minhas entregas</h3>
       ${entregas.length ? `<ul class="lista">${entregas.map(e => `
         <li><div>
@@ -2476,27 +2650,28 @@ function renderizarSemanaAnterior(admin) {
       ${RECURSOS.map(r => `
         <div class="resumo-numero">
           <span class="valor">${totalCla[r.chave]}</span>
-          <span class="legenda">${r.svg} ${r.rotulo} entregue</span>
+          <span class="legenda">${r.svg} ${r.rotulo} na semana</span>
         </div>`).join("")}
     </div>
-    ${metas ? `<p class="dica">Meta daquela semana: ⛽ ${metas.gasolina} · 🧪 ${metas.sulfur} · 🪵 ${metas.madeira} por membro.</p>` : `<p class="dica">Naquela semana não havia meta definida.</p>`}
+    ${metaTxt}
     <div class="tabela-wrap"><table>
-      <thead><tr><th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira</th><th>Progresso</th><th>Status</th></tr></thead>
+      <thead><tr><th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina (semana)</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur (semana)</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira (semana)</th><th>Dias fechados</th><th>Status</th></tr></thead>
       <tbody>
         ${aprovados.map(p => {
-          const total = somarEntregas(porMembro.get(p.id) || []);
-          const prog = progressoDe(total, metas);
+          const resumo = resumoDiasMembro(porMembro.get(p.id) || [], metas, semana);
+          const total = resumo.totalSemana;
+          const status = !metas
+            ? { classe: "sem-meta", rotulo: "Sem meta diária" }
+            : resumo.diasFechados >= dias.length && dias.length > 0
+              ? { classe: "completo", rotulo: "Fechou todos os dias ✓" }
+              : resumo.diasFechados > 0
+                ? { classe: "andamento", rotulo: "Fechou parte dos dias" }
+                : { classe: "nao-iniciou", rotulo: "Não fechou nenhum dia" };
           return `<tr>
             <td data-label="Membro"><strong>${escapar(p.display_name)}</strong>${seloCodigo(p)}${seloPatente(p)}</td>
-            ${RECURSOS.map(r => {
-              const meta = metas ? metas[r.chave] || 0 : null;
-              const feito = total[r.chave] || 0;
-              if (meta === null) return `<td data-label="${r.emoji} ${r.rotulo}">${feito}</td>`;
-              const falta = Math.max(meta - feito, 0);
-              return `<td data-label="${r.emoji} ${r.rotulo}">${feito}/${meta} ${falta > 0 ? `<span class="falta">(falta ${falta})</span>` : `<span class="ok">✓</span>`}</td>`;
-            }).join("")}
-            <td data-label="Progresso">${metas ? prog.pct + "%" : "—"}</td>
-            <td data-label="Status"><span class="status status-${prog.status}">${prog.rotuloStatus}</span></td>
+            ${RECURSOS.map(r => `<td data-label="${r.emoji} ${r.rotulo} (semana)">${total[r.chave] || 0}</td>`).join("")}
+            <td data-label="Dias fechados">${resumo.diasFechados}/${dias.length}</td>
+            <td data-label="Status"><span class="status status-${status.classe}">${status.rotulo}</span></td>
           </tr>`;
         }).join("")}
       </tbody>
@@ -2520,25 +2695,28 @@ function valoresFormEntrega() {
     madeira: numeroInteiro(el("ent-madeira").value)
   };
 }
-function somasSemEdicao() {
-  const lista = estado.minhasEntregas.filter(e => String(e.id) !== String(estado.editandoId || ""));
-  return { aprovado: somarEntregas(lista), pendente: somarPendentes(lista) };
+function diaDaEntregaEmEdicao() {
+  if (!estado.editandoId) return hojeISO();
+  const achada = [...(estado.minhasEntregas || []), ...(estado.todasEntregas || [])]
+    .find(e => String(e.id) === String(estado.editandoId));
+  return achada ? dataISO(new Date(achada.created_at)) : hojeISO();
 }
-function faltaRecurso(chave) {
-  if (!estado.metas) return 0;
-  const { aprovado, pendente } = somasSemEdicao();
-  return Math.max((estado.metas[chave] || 0) - aprovado[chave] - pendente[chave], 0);
+function somasSemEdicao() {
+  const dia = diaDaEntregaEmEdicao();
+  const lista = entregasDoDia(
+    estado.minhasEntregas.filter(e => String(e.id) !== String(estado.editandoId || "")), dia);
+  return { aprovado: somarEntregas(lista), pendente: somarPendentes(lista), dia };
 }
 function atualizarConfirmacaoEntrega() {
   const caixa = el("confirmacao-entrega");
   if (!caixa) return;
   const v = valoresFormEntrega();
   const lider = el("ent-lider")?.value || "";
-  const { aprovado, pendente } = somasSemEdicao();
+  const { aprovado, pendente, dia } = somasSemEdicao();
   const faltaDepois = RECURSOS.map(r => estado.metas
     ? `${r.emoji} ${Math.max((estado.metas[r.chave] || 0) - aprovado[r.chave] - pendente[r.chave] - v[r.chave], 0)}`
     : "").filter(Boolean).join(" · ");
-  caixa.textContent = `Registrar ⛽ ${v.gasolina} · 🧪 ${v.sulfur} · 🪵 ${v.madeira} para ${lider || "— escolha o Comando —"}${estado.metas ? ` — com a aprovação, faltam ${faltaDepois}` : ""}`;
+  caixa.textContent = `Registrar ⛽ ${v.gasolina} · 🧪 ${v.sulfur} · 🪵 ${v.madeira} para ${lider || "— escolha o Comando —"}${estado.metas ? ` — com a aprovação, ${dia === hojeISO() ? "faltam hoje" : "faltaram naquele dia"} ${faltaDepois}` : ""}`;
 }
 function erroEntrega(mensagem, campoId) {
   const erro = el("erro-entrega");
@@ -2610,10 +2788,11 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   el("ent-madeira").value = "";
   el("ent-observacao").value = "";
   await carregarTudo();
-  const aprovadoAgora = somarEntregas(estado.minhasEntregas);
-  const pendenteAgora = somarPendentes(estado.minhasEntregas);
+  const entregasHojeAgora = entregasDoDia(estado.minhasEntregas, hojeISO());
+  const aprovadoAgora = somarEntregas(entregasHojeAgora);
+  const pendenteAgora = somarPendentes(entregasHojeAgora);
   const projecao = estado.metas
-    ? ` Com ela aprovada, você chega a ⛽ ${aprovadoAgora.gasolina + pendenteAgora.gasolina} de ${estado.metas.gasolina || 0}.`
+    ? ` Com ela aprovada, você chega hoje a ⛽ ${aprovadoAgora.gasolina + pendenteAgora.gasolina} de ${estado.metas.gasolina || 0}.`
     : "";
   const cartao = el("cartao-confirmacao");
   if (eraEdicao) {
@@ -2792,8 +2971,8 @@ async function repetirMeta() {
     }, { onConflict: "week_start" }).select(), "Repetir meta");
   } catch (erro) { avisarErro(erro, "Repetir meta"); return; }
   await carregarTudo();
-  el("ok-metas").textContent = "Meta repetida da semana passada! ✅";
-  mostrarAviso("🎯 Meta da semana definida (repetida da semana passada).", "painel-metas");
+  el("ok-metas").textContent = "Meta diária repetida da semana passada! ✅";
+  mostrarAviso("🎯 Meta diária definida (repetida da semana passada).", "painel-metas");
 }
 el("btn-repetir-meta")?.addEventListener("click", repetirMeta);
 
@@ -2816,7 +2995,7 @@ el("form-metas").addEventListener("submit", async (ev) => {
     return;
   }
   await carregarTudo();
-  el("ok-metas").textContent = "Metas salvas! ✅";
+  el("ok-metas").textContent = "Meta diária salva! ✅";
 });
 
 // Mostra "Salvo ✓" do ladinho do seletor, sem sair da aba.
@@ -2906,7 +3085,7 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-tentar-semana],[data-chip],[data-completar],[data-copiar-convite],[data-vincular-oficial],[data-copiar-cobranca-lideranca],[data-copiar-reconhecimento],[data-usar-meta-sugerida],[data-copiar-lembrete-id],[data-copiar-fechamento]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-tentar-semana],[data-copiar-convite],[data-vincular-oficial],[data-copiar-cobranca-lideranca],[data-copiar-reconhecimento],[data-usar-meta-sugerida],[data-copiar-lembrete-id],[data-copiar-fechamento]");
   if (!alvo) return;
 
   if (alvo.dataset.salvarIdOxide) {
@@ -2968,21 +3147,6 @@ document.addEventListener("click", async (ev) => {
   if (alvo.dataset.repetirMeta) { await repetirMeta(); return; }
   if (alvo.dataset.tentarRanking) { await carregarTudo(); return; }
   if (alvo.dataset.tentarSemana) { await carregarSemanaAnterior(Number.parseInt(el("semana-anterior-select")?.value, 10) || 1, estado.perfil?.role === "admin" || temPermissao("relatorios_ver")); return; }
-  if (alvo.dataset.chip) {
-    const [chave, valor] = alvo.dataset.chip.split(":");
-    const campo = el(`ent-${chave}`);
-    campo.value = numeroInteiro(campo.value) + Number.parseInt(valor, 10);
-    atualizarConfirmacaoEntrega();
-    return;
-  }
-  if (alvo.dataset.completar) {
-    const chave = alvo.dataset.completar;
-    const campo = el(`ent-${chave}`);
-    const atual = numeroInteiro(campo.value);
-    campo.value = atual + faltaRecurso(chave);
-    atualizarConfirmacaoEntrega();
-    return;
-  }
   if (alvo.dataset.copiarConvite) {
     const lider = estado.lideres.find(l => String(l.id) === alvo.dataset.copiarConvite);
     const codigo = estado.codigosEntrada.find(c => c.ativo)?.codigo || "";
@@ -3009,7 +3173,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     if (!linha) return;
     const r = piorRecurso(linha);
     const meta = r ? linha.recursos[r.chave].meta : "";
-    await copiarTexto(`✅ ${linha.display_name} fechou a meta da semana (${meta}). 💀\nÉ assim que a DEAD cresce. Ranking atualizado no site.`, "ok-lideranca", "Reconhecimento copiado! Cola no grupo. ✅");
+    await copiarTexto(`✅ ${linha.display_name} fechou a meta de hoje (${meta}). 💀\nÉ assim que a DEAD cresce. Ranking atualizado no site.`, "ok-lideranca", "Reconhecimento copiado! Cola no grupo. ✅");
     alvo.textContent = "Copiado ✓";
     return;
   }
@@ -3304,22 +3468,24 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   for (const e of estado.todasEntregas) {
     if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
   }
-  const totalCla = somarEntregas(estado.todasEntregas);
+  const totalHojeCla = somarEntregas(entregasDoDia(estado.todasEntregas, hojeISO()));
+  const totalSemanaCla = somarEntregas(estado.todasEntregas);
 
-  let texto = `💀 **DEAD FARM (DF) — FARM DA SEMANA** (${semana.texto})\n`;
+  let texto = `💀 **DEAD FARM (DF) — FARM DE HOJE** (semana ${semana.texto})\n`;
   if (estado.metas) {
-    texto += `🎯 Meta por membro: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira}\n`;
+    texto += `🎯 Meta diária por membro: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira} por dia · zera à meia-noite\n`;
   }
-  texto += `📦 Total do clã (aprovado): ⛽ ${totalCla.gasolina} · 🧪 ${totalCla.sulfur} · 🪵 ${totalCla.madeira}\n`;
+  texto += `📦 Hoje (aprovado): ⛽ ${totalHojeCla.gasolina} · 🧪 ${totalHojeCla.sulfur} · 🪵 ${totalHojeCla.madeira}\n`;
+  texto += `📦 Semana (aprovado): ⛽ ${totalSemanaCla.gasolina} · 🧪 ${totalSemanaCla.sulfur} · 🪵 ${totalSemanaCla.madeira}\n`;
   const porLiderDiscord = new Map();
-  for (const e of estado.todasEntregas) {
+  for (const e of entregasDoDia(estado.todasEntregas, hojeISO())) {
     if (statusEntrega(e) !== "aprovada") continue;
     const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem Comando informado";
     if (!porLiderDiscord.has(nome)) porLiderDiscord.set(nome, []);
     porLiderDiscord.get(nome).push(e);
   }
   if (porLiderDiscord.size) {
-    texto += `👑 Recebido pelo Comando:\n`;
+    texto += `👑 Recebido pelo Comando hoje:\n`;
     for (const [nome, lista] of porLiderDiscord) {
       const t = somarEntregas(lista);
       texto += `• ${nome}: ⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}\n`;
@@ -3332,24 +3498,26 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   const completos = [];
   const devendo = [];
   for (const p of aprovados) {
-    const total = somarEntregas(porMembro.get(p.id) || []);
+    const resumo = resumoDiasMembro(porMembro.get(p.id) || [], estado.metas, semana);
+    const total = resumo.hoje;
     const prog = progressoDe(total, estado.metas);
     const nomeComCargo = `${codigoMembro(p) ? codigoMembro(p) + " " : ""}${p.display_name}${nomePatente(p) ? ` (${nomePatente(p)})` : ""}`;
+    const diasTxt = `📅 ${resumo.diasFechados}/${resumo.diasFarmDecorridos} dias`;
     if (prog.status === "completo") {
-      completos.push(`✅ ${nomeComCargo}`);
+      completos.push(`✅ ${nomeComCargo} — ${diasTxt}`);
     } else if (estado.metas) {
       const faltas = RECURSOS
         .map(r => ({ r, falta: Math.max((estado.metas[r.chave] || 0) - (total[r.chave] || 0), 0) }))
         .filter(x => x.falta > 0)
         .map(x => `${x.r.emoji} ${x.falta}`)
         .join(" · ");
-      devendo.push(`⚠️ ${nomeComCargo} — falta ${faltas} (${prog.pct}%)`);
+      devendo.push(`⚠️ ${nomeComCargo} — falta hoje ${faltas} (${prog.pct}%) · ${diasTxt}`);
     } else {
-      devendo.push(`• ${nomeComCargo} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
+      devendo.push(`• ${nomeComCargo} — hoje ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
     }
   }
-  if (completos.length) texto += `Meta completa:\n${completos.join("\n")}\n\n`;
-  if (devendo.length) texto += `Devendo farm:\n${devendo.join("\n")}\n`;
+  if (completos.length) texto += `Fecharam hoje:\n${completos.join("\n")}\n\n`;
+  if (devendo.length) texto += `Devendo hoje:\n${devendo.join("\n")}\n`;
   if (!aprovados.length) texto += "Nenhum membro aprovado ainda.\n";
 
   await copiarTexto(texto, "ok-copiar", "Resumo copiado! É só colar no Discord. ✅");
@@ -3363,40 +3531,40 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   for (const e of estado.todasEntregas) {
     if (porMembro.has(e.user_id)) porMembro.get(e.user_id).push(e);
   }
-  const diasFarm = diasFarmRestantes();
   const eventoHoje = diaSemFarmHoje();
-  const prazo = (eventoHoje ? `🎉 *A Meta de Hoje não é obrigatória, foque no evento: ${eventoHoje.motivo || "evento do clã"}*\n` : "") +
-    (diasFarm === 0
-      ? "⏰ *A semana fecha HOJE (sábado)!*"
-      : `⏰ A semana fecha sábado — ${diasFarm === 1 ? "resta 1 dia" : `restam ${diasFarm} dias`} de farm.`);
+  const prazo = eventoHoje
+    ? `🎉 *A Meta de Hoje não é obrigatória, foque no evento: ${eventoHoje.motivo || "evento do clã"}*`
+    : "⏰ *A meta de hoje zera à meia-noite — o que não entregar hoje, perdeu.*";
 
-  let texto = `💀 *DEAD FARM (DF) — FARM DA SEMANA* (${semana.texto})\n${prazo}\n`;
+  let texto = `💀 *DEAD FARM (DF) — FARM DE HOJE* (semana ${semana.texto})\n${prazo}\n`;
   if (estado.metas) {
-    texto += `🎯 Meta: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira}\n`;
+    texto += `🎯 Meta diária: ⛽ ${estado.metas.gasolina} · 🧪 ${estado.metas.sulfur} · 🪵 ${estado.metas.madeira} por dia\n`;
   }
   const emDia = [];
   const devendo = [];
   for (const p of aprovados) {
-    const total = somarEntregas(porMembro.get(p.id) || []);
+    const resumo = resumoDiasMembro(porMembro.get(p.id) || [], estado.metas, semana);
+    const total = resumo.hoje;
     const prog = progressoDe(total, estado.metas);
     const nomeComCargo = `${codigoMembro(p) ? codigoMembro(p) + " " : ""}${p.display_name}${nomePatente(p) ? ` (${nomePatente(p)})` : ""}`;
-    if (prog.status === "completo") {
-      emDia.push(`✅ ${nomeComCargo}`);
+    const diasTxt = `📅 ${resumo.diasFechados}/${resumo.diasFarmDecorridos} dias fechados`;
+    if (eventoHoje) {
+      devendo.push(`• ${nomeComCargo} — hoje ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira} · ${diasTxt}`);
+    } else if (prog.status === "completo") {
+      emDia.push(`✅ ${nomeComCargo} — ${diasTxt}`);
     } else if (estado.metas) {
       const faltas = RECURSOS
         .map(r => ({ r, falta: Math.max((estado.metas[r.chave] || 0) - (total[r.chave] || 0), 0) }))
         .filter(x => x.falta > 0)
         .map(x => `${x.r.emoji} ${x.falta}`)
         .join(" · ");
-      const faltaG = Math.max((estado.metas.gasolina || 0) - (total.gasolina || 0), 0);
-      const ritmo = diasFarm > 0 && faltaG > 0 ? ` (⛽ ${Math.ceil(faltaG / diasFarm)}/dia de farm)` : "";
-      devendo.push(`⚠️ ${nomeComCargo} — falta ${faltas}${ritmo}`);
+      devendo.push(`⚠️ ${nomeComCargo} — falta hoje ${faltas} · ${diasTxt}`);
     } else {
-      devendo.push(`• ${nomeComCargo} — ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
+      devendo.push(`• ${nomeComCargo} — hoje ⛽ ${total.gasolina} · 🧪 ${total.sulfur} · 🪵 ${total.madeira}`);
     }
   }
-  if (emDia.length) texto += `\nMeta completa:\n${emDia.join("\n")}\n`;
-  if (devendo.length) texto += `\nDevendo farm:\n${devendo.join("\n")}\n`;
+  if (emDia.length) texto += `\nFecharam hoje:\n${emDia.join("\n")}\n`;
+  if (devendo.length) texto += `\n${eventoHoje ? "Entregas de hoje" : "Devendo hoje"}:\n${devendo.join("\n")}\n`;
   if (!aprovados.length) texto += "\nNenhum membro aprovado ainda.\n";
   texto += `\nBora farmar, tropa! 💀 Registra a entrega no site: https://deadfarm.vercel.app`;
 
@@ -3548,9 +3716,14 @@ async function atualizarAoVivo(tabela = "tudo") {
         estado.minhasEntregas = await carregarEntregas(semana, false);
       }
       estado.pendentesAntigas = await carregarPendentesAntigas(semana);
-      const { data: rankingMin, error: erroRankingMin } = await sb.rpc("ranking_semana", { inicio: semana.inicioISO, fim: semana.fimISO });
-      estado.rankingErro = Boolean(erroRankingMin);
-      if (!erroRankingMin) estado.ranking = rankingMin || [];
+      try {
+        await carregarRankingDias(semana);
+        estado.rankingErro = false;
+      } catch (erroRankingMin) {
+        console.error(erroRankingMin);
+        estado.rankingErro = true;
+      }
+      await carregarLideranca(semana);
       finalizarAtualizacaoAoVivo(admin);
       return;
     }
@@ -3581,12 +3754,14 @@ async function atualizarAoVivo(tabela = "tudo") {
     } else {
       estado.minhasEntregas = await carregarEntregas(semana, false);
     }
-    const { data: ranking, error: erroRanking } = await sb.rpc("ranking_semana", {
-      inicio: semana.inicioISO, fim: semana.fimISO
-    });
-    estado.rankingErro = Boolean(erroRanking);
-    if (!erroRanking) estado.ranking = ranking || [];
     estado.diasSemFarm = await carregarDiasSemFarm();
+    try {
+      await carregarRankingDias(semana);
+      estado.rankingErro = false;
+    } catch (erroRanking) {
+      console.error(erroRanking);
+      estado.rankingErro = true;
+    }
     estado.metasAnteriores = await carregarMetasAnteriores(semana);
     estado.pendentesAntigas = await carregarPendentesAntigas(semana);
     await carregarLideranca(semana);

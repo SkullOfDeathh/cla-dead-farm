@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070708">
 <meta name="color-scheme" content="dark">
 <title>DEAD FARM (DF) | Clã Dead · Oxide Mobile</title>
-<meta name="description" content="DEAD FARM (DF) — controle de farm do Clã Dead (Skull of Death) no Oxide Mobile: registre entregas de Gasolina, Sulfur e Madeira e acompanhe a meta da semana.">
+<meta name="description" content="DEAD FARM (DF) — controle de farm do Clã Dead (Skull of Death) no Oxide Mobile: registre entregas de Gasolina, Sulfur e Madeira e acompanhe a meta diária.">
 <meta property="og:title" content="DEAD FARM (DF) — Controle de Farm do Clã Dead">
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="DEAD FARM">
-<link rel="stylesheet" href="styles.css?v=54">
+<link rel="stylesheet" href="styles.css?v=55">
 </head>
 <body class="login-ativo">
 
@@ -198,32 +198,14 @@
             <div class="campo-recurso">
               <label for="ent-gasolina"><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina</label>
               <input id="ent-gasolina" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
-              <div class="chips-recurso">
-                <button type="button" class="chip" data-chip="gasolina:10">+10</button>
-                <button type="button" class="chip" data-chip="gasolina:50">+50</button>
-                <button type="button" class="chip" data-chip="gasolina:100">+100</button>
-                <button type="button" class="chip chip-completar" data-completar="gasolina">Completar</button>
-              </div>
             </div>
             <div class="campo-recurso">
               <label for="ent-sulfur"><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur</label>
               <input id="ent-sulfur" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
-              <div class="chips-recurso">
-                <button type="button" class="chip" data-chip="sulfur:10">+10</button>
-                <button type="button" class="chip" data-chip="sulfur:50">+50</button>
-                <button type="button" class="chip" data-chip="sulfur:100">+100</button>
-                <button type="button" class="chip chip-completar" data-completar="sulfur">Completar</button>
-              </div>
             </div>
             <div class="campo-recurso">
               <label for="ent-madeira"><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira</label>
               <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
-              <div class="chips-recurso">
-                <button type="button" class="chip" data-chip="madeira:10">+10</button>
-                <button type="button" class="chip" data-chip="madeira:50">+50</button>
-                <button type="button" class="chip" data-chip="madeira:100">+100</button>
-                <button type="button" class="chip chip-completar" data-completar="madeira">Completar</button>
-              </div>
             </div>
           </div>
           <label for="ent-lider">Entregue para qual Comando?</label>
@@ -243,7 +225,7 @@
       </div>
 
       <div class="cartao" id="cartao-progresso">
-        <h2>Meu progresso da semana</h2>
+        <h2>Meu progresso de hoje</h2>
         <div id="meu-progresso"></div>
       </div>
     </div>
@@ -256,12 +238,12 @@
       </div>
     </div>
 
-    <!-- Ranking da semana -->
+    <!-- Ranking de hoje -->
     <div id="painel-ranking" class="painel oculto">
       <div id="bento-semana"></div>
       <div class="cartao cartao-destaque">
-        <h2>Ranking da semana 🏆</h2>
-        <p class="dica">Só conta entrega aprovada pelo Comando.</p>
+        <h2>Ranking de hoje 🏆</h2>
+        <p class="dica">A meta zera à meia-noite. Só conta entrega aprovada pelo Comando; os dias fechados mostram a constância na semana.</p>
         <div id="ranking-semana"></div>
       </div>
     </div>
@@ -369,7 +351,7 @@
         <p class="msg-ok" id="ok-lideranca" role="status"></p>
       </div>
       <div class="cartao">
-        <h2>Ritmo da semana</h2>
+        <h2>Ritmo de hoje</h2>
         <div id="lideranca-ritmo"></div>
       </div>
       <div class="cartao">
@@ -377,7 +359,7 @@
         <div id="lideranca-empurrao"></div>
       </div>
       <div class="cartao">
-        <h2>Meta sugerida — próxima semana</h2>
+        <h2>Meta diária sugerida — próxima semana</h2>
         <div id="lideranca-meta"></div>
       </div>
       <div class="cartao">
@@ -422,7 +404,8 @@
     <!-- Admin: metas -->
     <div id="painel-metas" class="painel oculto">
       <div class="cartao">
-        <h2>Meta da semana (por membro)</h2>
+        <h2>Meta diária (por membro, por dia)</h2>
+        <p class="dica">Vale pra cada dia da semana: a meta zera à meia-noite e o que não entregar no dia, perdeu.</p>
         <form id="form-metas" novalidate>
           <div class="recursos-form">
             <div class="campo-recurso">
@@ -439,8 +422,8 @@
             </div>
           </div>
           <p class="dica" id="meta-origem"></p>
-          <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-repetir-meta">Repetir meta da semana passada</button>
-          <button class="btn btn-primario btn-grande" type="submit">Salvar metas</button>
+          <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-repetir-meta">Repetir meta diária da semana passada</button>
+          <button class="btn btn-primario btn-grande" type="submit">Salvar meta diária</button>
           <p class="msg-erro" id="erro-metas" role="alert"></p>
           <p class="msg-ok" id="ok-metas" role="status"></p>
         </form>
@@ -448,7 +431,7 @@
 
       <div class="cartao">
         <h2>Dias sem farm (eventos do clã)</h2>
-        <p class="dica">Marque os dias em que o clã estará em outro evento: nesses dias o farm <strong>não é obrigatório</strong>, o site avisa os membros e o ritmo da semana desconta o dia.</p>
+        <p class="dica">Marque os dias em que o clã estará em outro evento: nesses dias <strong>não há meta diária</strong>, o site avisa os membros e o dia não conta nos dias fechados.</p>
         <form id="form-dia-sem-farm" novalidate>
           <label for="dia-sem-farm-data">Dia do evento</label>
           <input id="dia-sem-farm-data" type="date" required>
@@ -466,7 +449,7 @@
     <div id="painel-aprovar-entregas" class="painel oculto">
       <div class="cartao">
         <h2>Entregas aguardando aprovação</h2>
-        <p class="dica">Confere se a entrega aconteceu e aprova. Só aprovada conta pra meta.</p>
+        <p class="dica">Confere se a entrega aconteceu e aprova. Só aprovada conta pra meta do dia da entrega.</p>
         <div id="lista-entregas-pendentes"></div>
         <div id="bloco-entregas-antigas" class="oculto">
           <h3 class="subtitulo-secao">Pendentes de semanas anteriores</h3>
@@ -555,6 +538,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=54"></script>
+<script src="app.js?v=55"></script>
 </body>
 </html>
