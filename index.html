@@ -11,7 +11,7 @@
 <meta property="og:description" content="Skull of Death · Oxide Mobile — farm com disciplina.">
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=35">
+<link rel="stylesheet" href="styles.css?v=37">
 </head>
 <body class="login-ativo">
 
@@ -169,6 +169,14 @@
     </div>
 
     <p class="secao-atual" id="secao-atual"></p>
+
+    <!-- Início (seguidor: tela inicial vazia) -->
+    <div id="painel-inicio" class="painel oculto">
+      <div class="cartao">
+        <h2>🏠 Início</h2>
+        <p class="vazio">Nada por aqui ainda. 💀<br>O farm, o ranking e o registro são só pra membros.<br>Peça o <strong>código de membro</strong> ao Comando e entre com ele pra liberar tudo.</p>
+      </div>
+    </div>
 
     <!-- Registrar entrega -->
     <div id="painel-registrar" class="painel">
@@ -527,6 +535,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=35"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

@@ -673,8 +673,27 @@ async function carregarTudo() {
     el("texto-usuario").textContent = estado.perfil.display_name;
 
     const ehSeguidor = estado.perfil.tipo_acesso === "seguidor";
-    // Seguidor entra direto: só a confirmação de e-mail segura.
-    // Membro aguarda a aprovação do Comando.
+    // Seguidor não vê nada ainda (regra do dono): abre na aba
+    // inicial vazia, sem farm, ranking nem registro. Membro
+    // aguarda a aprovação do Comando.
+    if (ehSeguidor && estado.perfil.email_confirmado) {
+      el("texto-usuario").textContent = `${estado.perfil.display_name} · Seguidor`;
+      estado.abasAtuais = [{ id: "painel-inicio", rotulo: "Início", icone: "🏠", grupo: "Clã" }];
+      const navSeg = el("abas-app");
+      navSeg.innerHTML = "";
+      const btnInicio = document.createElement("button");
+      btnInicio.type = "button";
+      btnInicio.className = "menu-item ativa";
+      const rotuloInicio = document.createElement("span");
+      rotuloInicio.textContent = "🏠 Início";
+      btnInicio.appendChild(rotuloInicio);
+      btnInicio.addEventListener("click", () => { mostrarPainel("painel-inicio"); fecharMenu(); window.scrollTo(0, 0); });
+      navSeg.appendChild(btnInicio);
+      mostrarTela("tela-app");
+      mostrarPainel("painel-inicio");
+      iniciarAoVivo();
+      return;
+    }
     if (ehSeguidor ? !estado.perfil.email_confirmado : !estado.perfil.approved) {
       el("pendente-nome").textContent = estado.perfil.display_name;
       el("pendente-nome-grupo").textContent = estado.perfil.display_name;
@@ -1928,7 +1947,7 @@ function renderizarRegistro(admin) {
     <h3 class="subtitulo-secao">Minha patente</h3>
     <p><span class="codigo-badge">${escapar(codigoMembro(estado.perfil) || "—")}</span> <strong>${escapar(nomePatente(estado.perfil) || "Sem patente")}</strong>${minhaPatente?.descricao ? `<br><span class="quando">${escapar(minhaPatente.descricao)}</span>` : ""}</p>
     <p class="quando">${(estado.perfil?.tipo_acesso === "seguidor")
-      ? "Você acompanha o clã como seguidor: ranking, semanas anteriores e registro oficial. Pra registrar farm, peça o código de membro ao Comando."
+      ? "Você está como seguidor. Pra ver o farm, o ranking e o registro, peça o código de membro ao Comando."
       : minhas.length ? `Permissões da sua patente: ${minhas.map(escapar).join(" · ")}` : "Sua patente não tem permissões administrativas — você registra entregas e acompanha o farm normalmente."}</p>`;
   el("registro-resumo").innerHTML = `
     <div class="resumo-numeros">

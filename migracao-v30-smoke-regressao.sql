@@ -140,8 +140,8 @@ update public.profiles set approved = true,
 insert into public.registros_membros (numero, nome, nick_oxide, id_oxide, idade, observacao, status)
 values (910, 'QA FICHA', 'QA.A', 'QA-ID-A', 33, 'segredo qa', 'ativo'),
        (911, '   ', '  ', null, null, '', 'saiu'),
-       (912, 'QA SEM ID 1', null, null, null, '', 'em_teste'),
-       (913, 'QA SEM ID 2', null, null, null, '', 'em_teste')
+       (912, 'QA SEM ID 1', '', null, null, '', 'em_teste'),
+       (913, 'QA SEM ID 2', '', null, null, '', 'em_teste')
 on conflict (numero) do nothing;
 
 -- ---------- R-REG-2 (BUG-6): nome em branco exibe "A identificar" ----------
