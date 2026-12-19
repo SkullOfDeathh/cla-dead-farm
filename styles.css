@@ -1459,3 +1459,31 @@ body.login-ativo > footer {
     repeating-linear-gradient(45deg, rgba(255,255,255,0.015) 0 6px, transparent 6px 12px);
   pointer-events: none;
 }
+
+/* ---------- v51: menu vira bottom sheet no celular ---------- */
+@media (max-width: 900px) {
+  .menu-lateral {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 84dvh;
+    border-right: 0;
+    border-top: 2px solid var(--borda-vermelha);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.7);
+    transform: translateY(105%);
+    padding-top: 10px;
+  }
+  .menu-lateral.aberto { transform: translateY(0); }
+  .menu-lateral::before {
+    content: "";
+    display: block;
+    width: 44px;
+    height: 4px;
+    margin: 2px auto 10px;
+    border-radius: var(--raio-pill);
+    background: rgba(255, 255, 255, 0.25);
+  }
+}
