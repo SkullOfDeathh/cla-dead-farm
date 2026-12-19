@@ -2265,7 +2265,7 @@ el("btn-copiar-cobranca").addEventListener("click", async () => {
   if (emDia.length) texto += `\n*Em dia:*\n${emDia.join("\n")}\n`;
   if (devendo.length) texto += `\n*Devendo farm:*\n${devendo.join("\n")}\n`;
   if (!aprovados.length) texto += "\nNenhum membro aprovado ainda.\n";
-  texto += `\nBora farmar, tropa! 💀 Registra a entrega no site: https://cla-dead-farm.vercel.app`;
+  texto += `\nBora farmar, tropa! 💀 Registra a entrega no site: https://deadfarm.vercel.app`;
 
   await copiarTexto(texto, "ok-copiar", "Cobrança copiada! É só colar no WhatsApp. ✅");
 });
