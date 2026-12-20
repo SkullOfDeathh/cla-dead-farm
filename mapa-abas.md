@@ -73,6 +73,11 @@ com contagem sem trocar de painel.
 
 ## Changelog
 
+### v60 — hotfix do filtro de entregas
+- Corrige o clique morto do filtro "Todas as entregas" (e do botão "Ver semanas anteriores"): os dois data-* faltavam no seletor de delegação de cliques.
+- verificar.py ganha a asserção "ramos de clique ⊆ seletor de delegação" pra esse bug não voltar.
+- Sem mudança de comportamento além de os dois botões voltarem a funcionar.
+
 - **v59 (2026-12-19):** Pacote 5 do painel de abas — fichas separadas: Minha ficha (carteirinha em destaque, salvar ID, mini-carteirinhas públicas do clã) e Gerenciar fichas (`membros_gerenciar`: lista completa em grade fixa, toolbar fixa de busca/filtro, formulário em "+ Nova ficha" que abre ao editar e no erro), com a trava de dados da v56 intacta.
 - **v59:** fusões do Farm — Semanas anteriores vira seção recolhível lazy dentro do Hoje; Todas as entregas vira filtro de leitura dentro de Entregas pendentes (quem só lê continua lendo, sem aprovar; edição volta pro filtro certo); Membros e códigos deixa só os pendentes abertos, com aprovados/seguidores/códigos recolhidos e contadores.
 - **v59:** onda 2 de nomes (Gestão, Números da semana, Membros e códigos (n), Meta do dia, Dias de evento, Quem recebe, Patentes) + guardas Q4 do realtime: formulário sujo/edição em andamento não remonta, scroll/foco/details preservados, badges e rótulos com contagem atualizam sem trocar o painel ativo.
