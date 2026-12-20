@@ -490,6 +490,151 @@ function htmlEntregueSimples(entregue) {
   return `<p class="vazio">Entregue até agora: ${partes}</p>`;
 }
 
+// ---------- herói "Falta hoje" (Pacote 3) ----------
+// Um número só, sem contradição: a falta CONFIRMADA (só aprovadas
+// contam) e, quando há pendente, a projeção com ela aprovada.
+// Não altera progressoDe/diaFechado — só lê os mesmos dados.
+
+function faltaEntregar(entregas, metas) {
+  const hoje = hojeISO();
+  const doDia = entregasDoDia(entregas, hoje);
+  const aprovado = somarEntregas(doDia);
+  const pendente = somarPendentes(doDia);
+  const temMeta = Boolean(metas && RECURSOS.some(r => (metas[r.chave] || 0) > 0));
+  const evento = diaSemFarmHoje();
+  const porRecurso = RECURSOS.map(r => {
+    const meta = metas?.[r.chave] || 0;
+    const feito = aprovado[r.chave] || 0;
+    const pend = pendente[r.chave] || 0;
+    return {
+      recurso: r, meta, feito, pend,
+      falta: Math.max(meta - feito, 0),
+      faltaProj: Math.max(meta - feito - pend, 0)
+    };
+  });
+  const somaProj = {
+    gasolina: aprovado.gasolina + pendente.gasolina,
+    sulfur: aprovado.sulfur + pendente.sulfur,
+    madeira: aprovado.madeira + pendente.madeira
+  };
+  const ag = agoraCla();
+  const hora = ag.hora + ag.minuto / 60;
+  return {
+    hoje, aprovado, pendente, porRecurso, temMeta, evento,
+    temPendente: porRecurso.some(x => x.pend > 0),
+    fechou: temMeta && diaFechado(aprovado, metas),
+    fechouProj: temMeta && diaFechado(somaProj, metas),
+    rejeitadasHoje: doDia.filter(e => statusEntrega(e) === "rejeitada").length,
+    pressao: hora >= 19,
+    minutosRestantes: Math.max(0, Math.round((24 - hora) * 60)),
+    pct: temMeta ? progressoDe(aprovado, metas).pct : 0
+  };
+}
+
+function textoFaltaRecursos(itens, chave) {
+  return itens.filter(x => x.meta > 0)
+    .map(x => x[chave] > 0 ? `${x.recurso.svg} faltam ${x[chave]}` : `${x.recurso.svg} ok`)
+    .join(" · ");
+}
+
+function htmlFaltaHoje(f, opcoes = {}) {
+  const compacto = Boolean(opcoes.compacto);
+  if (f.evento) {
+    return `<div class="falta-hoje">
+      <p class="falta-hoje-titulo">🎉 A Meta de Hoje não é obrigatória, foque no evento: ${escapar(f.evento.motivo || "evento do clã")}</p>
+      ${htmlEntregueSimples(f.aprovado)}
+    </div>`;
+  }
+  if (!f.temMeta) {
+    return `<div class="falta-hoje">
+      <p class="falta-hoje-titulo">Meta diária ainda não saiu.</p>
+      <p class="dica">Registra assim mesmo — conta quando o Comando definir.</p>
+      ${htmlEntregueSimples(f.aprovado)}
+    </div>`;
+  }
+  let html = `<div class="falta-hoje">`;
+  if (f.fechou) {
+    html += `<p class="falta-hoje-titulo falta-fechou">✅ Meta de hoje fechada</p>`;
+  } else {
+    html += `<p class="falta-hoje-titulo">Falta hoje</p>
+      <p class="falta-hoje-numeros">${textoFaltaRecursos(f.porRecurso, "falta")}</p>
+      <p class="dica">Confirmado: ${f.pct}% da meta do dia (só entrega aprovada conta).</p>`;
+    if (f.temPendente) {
+      html += f.fechouProj
+        ? `<p class="falta-projecao">⏳ Com a pendente aprovada: <strong>fecha hoje ✓</strong></p>`
+        : `<p class="falta-projecao">⏳ Com a pendente aprovada: ${textoFaltaRecursos(f.porRecurso, "faltaProj")}</p>`;
+    }
+    if (f.pressao) {
+      const h = Math.floor(f.minutosRestantes / 60);
+      const m = f.minutosRestantes % 60;
+      html += `<p class="falta-relogio">⏰ Faltam ${h}h${String(m).padStart(2, "0")} pra meia-noite — a meta zera.</p>`;
+    }
+  }
+  if (f.fechou && f.temPendente) {
+    html += `<p class="dica">⏳ Tem entrega aguardando aprovação — hoje já está fechado sem ela.</p>`;
+  }
+  if (f.rejeitadasHoje > 0) {
+    html += `<p class="falta-rejeitada">❌ ${f.rejeitadasHoje === 1 ? "Uma entrega de hoje foi rejeitada" : `${f.rejeitadasHoje} entregas de hoje foram rejeitadas`} — não contou pra meta. Confere em Minhas entregas.</p>`;
+  }
+  if (!compacto) {
+    html += `<div class="falta-hoje-acoes">
+      <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar entrega</button>
+      <button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-historico">Ver minhas entregas</button>
+    </div>`;
+  }
+  return html + `</div>`;
+}
+
+// Faixa da semana: 7 dias (dom–sáb), 5 estados. Dia passado tocável
+// mostra o detalhe com os dados já carregados (sem nova chamada).
+const ROTULOS_DIA_SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+function estadoDiaFaixa(d, mapa, metas) {
+  if (!d.farm) return "evento";
+  if (!d.decorrido) return "futuro";
+  const aprovado = mapa.get(d.iso)?.aprovado || { gasolina: 0, sulfur: 0, madeira: 0 };
+  if (diaFechado(aprovado, metas)) return "fechou";
+  return d.hoje ? "hoje" : "nao-fechou";
+}
+function htmlFaixaSemana(resumo) {
+  const sel = estado.diaFaixaSel;
+  const celulas = resumo.dias.map((d, i) => {
+    const est = estadoDiaFaixa(d, resumo.mapa, estado.metas);
+    const marca = est === "fechou" ? "✓" : est === "evento" ? "🎉" : est === "hoje" ? "•" : est === "futuro" ? "·" : "—";
+    const tocavel = d.decorrido;
+    const rotulo = `${ROTULOS_DIA_SEMANA[i]} ${d.iso.slice(8, 10)}/${d.iso.slice(5, 7)}`;
+    return tocavel
+      ? `<button type="button" class="faixa-dia faixa-${est}${sel === d.iso ? " faixa-sel" : ""}" data-dia-faixa="${d.iso}" aria-label="${rotulo}"><span class="faixa-rotulo">${ROTULOS_DIA_SEMANA[i]}</span><span class="faixa-marca">${marca}</span></button>`
+      : `<span class="faixa-dia faixa-${est}" aria-label="${rotulo}"><span class="faixa-rotulo">${ROTULOS_DIA_SEMANA[i]}</span><span class="faixa-marca">${marca}</span></span>`;
+  }).join("");
+  let detalhe = "";
+  const diaSel = resumo.dias.find(d => d.iso === sel && d.decorrido);
+  if (diaSel) {
+    const dados = resumo.mapa.get(diaSel.iso) || {
+      aprovado: { gasolina: 0, sulfur: 0, madeira: 0 },
+      pendente: { gasolina: 0, sulfur: 0, madeira: 0 }
+    };
+    const rejeitadas = entregasDoDia(estado.minhasEntregas, diaSel.iso)
+      .filter(e => statusEntrega(e) === "rejeitada").length;
+    const fechou = diaSel.farm && diaFechado(dados.aprovado, estado.metas);
+    const pend = dados.pendente.gasolina + dados.pendente.sulfur + dados.pendente.madeira;
+    detalhe = `<p class="faixa-detalhe">${diaSel.hoje ? "Hoje" : `${ROTULOS_DIA_SEMANA[resumo.dias.indexOf(diaSel)]} ${diaSel.iso.slice(8, 10)}/${diaSel.iso.slice(5, 7)}`}: ${RECURSOS.map(r => `${r.svg} ${dados.aprovado[r.chave]}`).join(" · ")}${!diaSel.farm ? " · 🎉 dia de evento" : fechou ? " · fechou ✓" : " · não fechou"}${pend ? ` · ⏳ ${pend} aguardando` : ""}${rejeitadas ? ` · ❌ ${rejeitadas} rejeitada${rejeitadas > 1 ? "s" : ""}` : ""}</p>`;
+  }
+  return `<div class="cartao cartao-discreto faixa-semana">
+    <p class="rotulo">Sua semana</p>
+    <div class="faixa-dias">${celulas}</div>
+    ${detalhe}
+    <p class="dica">📅 ${resumo.diasFechados} de ${resumo.diasFarmDecorridos} dias fechados até hoje.</p>
+    <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-semanas">Ver semanas anteriores</button></div>
+  </div>`;
+}
+function renderizarFaixaSemana() {
+  const caixa = el("faixa-semana");
+  if (!caixa) return;
+  const admin = estado.perfil?.role === "admin";
+  if (admin || estado.perfil?.tipo_acesso === "seguidor") { caixa.innerHTML = ""; return; }
+  caixa.innerHTML = htmlFaixaSemana(resumoDiasMembro(estado.minhasEntregas, estado.metas, semanaAtual()));
+}
+
 // ---------- elementos ----------
 
 const el = (id) => document.getElementById(id);
@@ -1171,28 +1316,24 @@ function renderizarBento(linhas) {
         <button type="button" class="cartao cartao-discreto bento-mini bento-tocavel" data-ir-painel="painel-aprovar-entregas"><span class="bento-numero">${pendEntregas}</span><span class="bento-legenda">entregas pendentes ›</span></button>
         <button type="button" class="cartao cartao-discreto bento-mini bento-tocavel" data-ir-painel="painel-aprovacoes"><span class="bento-numero">${pendCadastros}</span><span class="bento-legenda">cadastros pra aprovar ›</span></button>
       </div>`;
+    renderizarFaixaSemana();
     return;
   }
   const eu = linhas.find(l => l.user_id === estado.usuario.id);
   const posicao = eu ? linhas.indexOf(eu) + 1 : null;
-  const faltaTexto = eu && metas
-    ? RECURSOS.map(r => {
-        const falta = Math.max(0, (metas[r.chave] || 0) - (eu.total[r.chave] || 0));
-        return falta > 0 ? `${r.svg} faltam ${falta}` : `${r.svg} ok`;
-      }).join(" · ")
-    : "Sem meta diária definida nesta semana.";
+  const falta = faltaEntregar(estado.minhasEntregas, metas);
   caixa.innerHTML = `
     <div class="bento">
       <div class="cartao cartao-destaque bento-heroi">
         <span class="anel ${eu ? "status-" + eu.prog.status : "status-nao-iniciou"}" style="--pct:${eu ? Math.min(100, eu.prog.pct) : 0}" role="img" aria-label="${eu ? eu.prog.pct : 0}% da sua meta de hoje"><span class="anel-centro">${eu ? eu.prog.pct : 0}%</span></span>
         <div class="bento-heroi-textos">
-          <p class="rotulo">Seu dia de hoje</p>
-          <p class="bento-falta">${eventoHoje ? "🎉 Hoje é dia de evento — meta não obrigatória." : faltaTexto}</p>
+          ${htmlFaltaHoje(falta)}
         </div>
       </div>
       <div class="cartao cartao-discreto bento-mini"><span class="bento-numero">${posicao ? posicao + "º" : "—"}</span><span class="bento-legenda">sua posição hoje</span></div>
       <div class="cartao cartao-discreto bento-mini"><span class="bento-numero">${eu ? `${eu.dias_fechados || 0}/${eu.dias_farm_decorridos || 0}` : "—"}</span><span class="bento-legenda">dias fechados na semana</span></div>
     </div>`;
+  renderizarFaixaSemana();
 }
 
 // Mostra um painel e marca a aba correspondente no menu.
@@ -1813,7 +1954,6 @@ function renderizarTudo(admin) {
   const meuTotal = meuResumo.hoje;
   const meuPendente = meuResumo.pendenteHoje;
   const temPendente = meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira > 0;
-  const meuProg = progressoDe(meuTotal, estado.metas);
   const linhaDias = `<p class="dica">📅 Dias fechados nesta semana: <strong>${meuResumo.diasFechados} de ${meuResumo.diasFarmDecorridos}</strong> dias de farm até hoje.</p>`;
   el("meu-progresso").innerHTML = (eventoHoje
       ? `<p class="vazio">🎉 Hoje é dia de evento — a meta de hoje não é obrigatória.</p>` + htmlEntregueSimples(meuTotal)
@@ -1822,24 +1962,25 @@ function renderizarTudo(admin) {
       ? `<p class="dica">⏳ Aguardando aprovação do Comando: <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${meuPendente.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${meuPendente.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${meuPendente.madeira} (ainda não conta pra meta de hoje)</p>`
       : "") + linhaDias;
 
-  // Resumo rápido no topo do Registrar + dica de ID faltando
-  const resumoRapido = el("resumo-rapido");
-  if (resumoRapido) {
-    if (estado.metas) {
-      const aguardando = temPendente ? ` · ⏳ ${meuPendente.gasolina + meuPendente.sulfur + meuPendente.madeira} aguardando` : "";
-      if (eventoHoje) {
-        resumoRapido.innerHTML = `🎉 Hoje é dia de evento — meta não obrigatória · ${meuResumo.diasFechados} dias fechados — ver progresso ›`;
-      } else if (meuProg.status === "completo") {
-        resumoRapido.innerHTML = `✅ Meta de hoje fechada · ${meuResumo.diasFechados} dias fechados na semana${aguardando} — ver progresso ›`;
-      } else {
-        const faltas = RECURSOS.map(r => {
-          const falta = Math.max((estado.metas[r.chave] || 0) - (meuTotal[r.chave] || 0), 0);
-          return falta > 0 ? `${r.svg} ${falta}` : "";
-        }).filter(Boolean).join(" · ");
-        resumoRapido.innerHTML = `Hoje: ${meuProg.pct}% · falta ${faltas} · ${meuResumo.diasFechados} dias fechados${aguardando} — ver progresso ›`;
-      }
-      resumoRapido.classList.remove("oculto");
-    } else resumoRapido.classList.add("oculto");
+  // Herói "Falta hoje" compacto no Registrar (mesmo bloco do Hoje)
+  const faltaRegistrar = el("falta-hoje-registrar");
+  if (faltaRegistrar) {
+    faltaRegistrar.innerHTML = htmlFaltaHoje(faltaEntregar(estado.minhasEntregas, estado.metas), { compacto: true });
+  }
+  // Últimas entregas (recolhido no Registrar)
+  const ultimas = el("ultimas-entregas");
+  if (ultimas) {
+    const recentes = (estado.minhasEntregas || []).slice(0, 3);
+    ultimas.innerHTML = recentes.length
+      ? `<ul class="lista">${recentes.map(e => `
+          <li>
+            <div>
+              <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+              <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
+            </div>
+          </li>`).join("")}</ul>
+        <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-historico">Ver minhas entregas</button></div>`
+      : `<p class="vazio">Nenhuma entrega nesta semana ainda.</p>`;
   }
   const dicaId = el("dica-id-faltando");
   if (dicaId) {
@@ -1849,21 +1990,31 @@ function renderizarTudo(admin) {
   }
   atualizarConfirmacaoEntrega();
 
-  // Meu histórico
+  // Meu histórico (Minhas entregas): status claro e coerente com o herói
+  const faltaHist = faltaEntregar(estado.minhasEntregas, estado.metas);
+  const resumoHist = faltaHist.evento
+    ? `<p class="dica">🎉 Hoje é dia de evento — meta não obrigatória.</p>`
+    : !faltaHist.temMeta
+      ? `<p class="dica">Meta diária ainda não saiu — suas entregas contam quando o Comando definir.</p>`
+      : faltaHist.fechou
+        ? `<p class="dica">✅ Meta de hoje fechada${faltaHist.temPendente ? " · ⏳ tem entrega aguardando aprovação" : ""}.</p>`
+        : `<p class="dica">Falta hoje (confirmado): ${textoFaltaRecursos(faltaHist.porRecurso, "falta")}${faltaHist.temPendente ? ` · com a pendente aprovada: ${faltaHist.fechouProj ? "fecha hoje ✓" : textoFaltaRecursos(faltaHist.porRecurso, "faltaProj")}` : ""}</p>`;
   el("meu-historico").innerHTML = estado.minhasEntregas.length
-    ? `<ul class="lista">${estado.minhasEntregas.map(e => `
+    ? resumoHist + `<ul class="lista">${estado.minhasEntregas.map(e => {
+        const st = statusEntrega(e);
+        return `
         <li>
           <div>
             <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
-            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
+            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}${st === "rejeitada" ? `<br>❌ Rejeitada — não contou pra meta. Corrige e envia de novo.` : ""}</span>
           </div>
           <div class="acoes">
-            <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
-            ${statusEntrega(e) === "aprovada"
-              ? `<span class="quando">Confirmada — peça correção ao Comando</span>`
-              : `<button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>`}
+            ${st === "aprovada"
+              ? `<span class="quando">Aprovada — pra corrigir, chama um oficial</span>`
+              : `<button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
+            <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>`}
           </div>
-        </li>`).join("")}</ul>`
+        </li>`; }).join("")}</ul>`
     : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar minha primeira entrega</button></p>`;
 
   renderizarRanking();
@@ -2865,7 +3016,13 @@ function erroEntrega(mensagem, campoId) {
 });
 el("form-entrega")?.addEventListener("input", atualizarConfirmacaoEntrega);
 el("form-entrega")?.addEventListener("change", atualizarConfirmacaoEntrega);
-el("resumo-rapido")?.addEventListener("click", () => el("cartao-progresso")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+el("faixa-semana")?.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-dia-faixa]");
+  if (!btn) return;
+  const dia = btn.dataset.diaFaixa;
+  estado.diaFaixaSel = estado.diaFaixaSel === dia ? null : dia;
+  renderizarFaixaSemana();
+});
 
 el("form-entrega").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -2891,15 +3048,17 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
   let error = null;
+  let entregaSalvaId = estado.editandoId || null;
   try {
     if (estado.editandoId) {
       await executar(sb.from("deliveries")
         .update({ gasolina, sulfur, madeira, lider, cargo, observacao })
         .eq("id", estado.editandoId).select(), "Salvar entrega");
     } else {
-      await executar(sb.from("deliveries").insert({
+      const inserida = await executar(sb.from("deliveries").insert({
         user_id: estado.usuario.id, gasolina, sulfur, madeira, lider, cargo, observacao
       }).select(), "Registrar entrega");
+      entregaSalvaId = inserida?.[0]?.id || null;
     }
   } catch (e) { error = e; }
   btn.disabled = false;
@@ -2916,12 +3075,14 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   el("ent-madeira").value = "";
   el("ent-observacao").value = "";
   await carregarTudo();
-  const entregasHojeAgora = entregasDoDia(estado.minhasEntregas, hojeISO());
-  const aprovadoAgora = somarEntregas(entregasHojeAgora);
-  const pendenteAgora = somarPendentes(entregasHojeAgora);
-  const projecao = estado.metas
-    ? ` Com ela aprovada, você chega hoje a ⛽ ${aprovadoAgora.gasolina + pendenteAgora.gasolina} de ${estado.metas.gasolina || 0}.`
-    : "";
+  const faltaAgora = faltaEntregar(estado.minhasEntregas, estado.metas);
+  const projecao = !faltaAgora.temMeta || faltaAgora.evento
+    ? ""
+    : faltaAgora.fechou
+      ? " Sua meta de hoje já está fechada."
+      : faltaAgora.fechouProj
+        ? " Com ela aprovada, você fecha a meta de hoje ✓."
+        : ` Com ela aprovada, falta hoje: ${textoFaltaRecursos(faltaAgora.porRecurso, "faltaProj")}.`;
   const cartao = el("cartao-confirmacao");
   if (eraEdicao) {
     voltarDaEdicao();
@@ -2932,7 +3093,13 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   } else {
     el("ok-entrega").textContent = "";
     if (cartao) {
-      cartao.textContent = `✅ Entrega registrada: ⛽ ${gasolina} · 🧪 ${sulfur} · 🪵 ${madeira} para ${lider} — aguardando aprovação do Comando.${projecao}`;
+      cartao.innerHTML = `
+        <p><span class="status status-andamento">⏳ Aguardando aprovação — ainda não contou</span></p>
+        <p>Entrega registrada: ⛽ ${gasolina} · 🧪 ${sulfur} · 🪵 ${madeira} para ${escapar(lider)}.${projecao}</p>
+        <div class="acoes">
+          ${entregaSalvaId ? `<button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${entregaSalvaId}">Corrigir esta entrega</button>` : ""}
+          <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-historico">Ver minhas entregas</button>
+        </div>`;
       cartao.classList.remove("oculto");
       cartao.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -2944,7 +3111,7 @@ el("form-entrega").addEventListener("submit", async (ev) => {
 
 function sairModoEdicao() {
   estado.editandoId = null;
-  el("btn-enviar-entrega").textContent = "Registrar entrega";
+  el("btn-enviar-entrega").textContent = "Enviar entrega";
   el("btn-cancelar-edicao").classList.add("oculto");
   el("editando-aviso").classList.add("oculto");
   el("editando-aviso").textContent = "";

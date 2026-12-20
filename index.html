@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="DEAD FARM">
-<link rel="stylesheet" href="styles.css?v=56">
+<link rel="stylesheet" href="styles.css?v=57">
 </head>
 <body class="login-ativo">
 
@@ -183,7 +183,7 @@
 
     <!-- Registrar entrega -->
     <div id="painel-registrar" class="painel">
-      <button type="button" id="resumo-rapido" class="resumo-rapido oculto"></button>
+      <div class="cartao cartao-destaque" id="falta-hoje-registrar"></div>
       <p class="dica oculto" id="dica-id-faltando"></p>
       <div class="cartao">
         <h2>Nova entrega</h2>
@@ -210,7 +210,8 @@
           <input id="ent-observacao" type="text" placeholder="Ex.: entreguei no baú da base, faltam 20…" maxlength="160">
           <p class="dica oculto" id="editando-aviso"></p>
           <p class="confirmacao-viva" id="confirmacao-entrega" role="status"></p>
-          <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Registrar entrega</button>
+          <button class="btn btn-primario btn-grande" type="submit" id="btn-enviar-entrega">Enviar entrega</button>
+          <p class="dica btn-subtexto">Conta depois que um oficial aprovar.</p>
           <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-edicao">Cancelar edição</button>
           <p class="msg-erro" id="erro-entrega" role="alert"></p>
           <p class="msg-ok" id="ok-entrega" role="status"></p>
@@ -218,10 +219,15 @@
         <div id="cartao-confirmacao" class="cartao-confirmacao oculto" role="status"></div>
       </div>
 
-      <div class="cartao cartao-discreto" id="cartao-progresso">
-        <h2>Meu progresso de hoje</h2>
+      <details class="cartao cartao-discreto" id="cartao-progresso">
+        <summary>Detalhe de hoje</summary>
         <div id="meu-progresso"></div>
-      </div>
+      </details>
+
+      <details class="cartao cartao-discreto" id="cartao-ultimas">
+        <summary>Últimas entregas</summary>
+        <div id="ultimas-entregas"></div>
+      </details>
     </div>
 
     <!-- Meu histórico -->
@@ -236,6 +242,7 @@
     <div id="painel-ranking" class="painel oculto">
       <div id="card-falta-id"></div>
       <div id="bento-semana"></div>
+      <div id="faixa-semana"></div>
       <div class="cartao cartao-destaque">
         <h2>Ranking de hoje</h2>
         <p class="dica">A meta zera à meia-noite. Só conta entrega aprovada pelo Comando; os dias fechados mostram a constância na semana.</p>
@@ -533,6 +540,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=56"></script>
+<script src="app.js?v=57"></script>
 </body>
 </html>

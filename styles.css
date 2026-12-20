@@ -1554,3 +1554,83 @@ button.bento-mini {
   .anel-centro { width: 54px; height: 54px; font-size: 1.05rem; }
   .mini-carteirinha { gap: 6px; padding: var(--esp-2); }
 }
+
+/* ---------- Pacote 3 (v57): Falta hoje + faixa da semana ---------- */
+.falta-hoje { min-width: 0; }
+.falta-hoje-titulo {
+  margin: 0 0 2px;
+  font-family: var(--fonte-display, inherit);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.falta-hoje-titulo.falta-fechou { color: var(--verde-claro, #4ade80); }
+.falta-hoje-numeros {
+  margin: 2px 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.falta-projecao { margin: 4px 0 0; color: var(--texto-fraco); line-height: 1.5; }
+.falta-projecao strong { color: var(--verde-claro, #4ade80); }
+.falta-relogio { margin: 6px 0 0; color: var(--vermelho-claro, #f87171); font-weight: 700; line-height: 1.5; }
+.falta-rejeitada {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 46, 53, 0.45);
+  border-radius: var(--raio);
+  background: rgba(255, 46, 53, 0.08);
+  line-height: 1.5;
+}
+.falta-hoje-acoes { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-top: var(--esp-2); }
+.btn-subtexto { text-align: center; margin: 4px 0 0; }
+
+.faixa-semana { margin-top: var(--esp-3); }
+.faixa-dias {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: var(--esp-2);
+}
+.faixa-dia {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 2px;
+  border: 1px solid var(--borda-fraca);
+  border-radius: var(--raio);
+  background: var(--superficie);
+  color: var(--texto-fraco);
+  font: inherit;
+}
+button.faixa-dia { cursor: pointer; }
+.faixa-rotulo { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.faixa-marca { font-size: 1rem; line-height: 1.2; }
+.faixa-fechou { border-color: rgba(47, 191, 113, 0.55); color: var(--verde-claro, #4ade80); }
+.faixa-hoje { border-color: var(--borda-vermelha); color: var(--texto, #fff); }
+.faixa-hoje .faixa-marca { color: var(--vermelho-claro, #f87171); font-weight: 700; }
+.faixa-nao-fechou { color: var(--texto-fraco); }
+.faixa-evento { color: var(--texto-fraco); }
+.faixa-futuro { opacity: 0.55; }
+.faixa-sel { outline: 2px solid var(--vermelho-vivo, #ff2e35); outline-offset: 1px; }
+.faixa-detalhe { margin: var(--esp-2) 0 0; line-height: 1.55; overflow-wrap: anywhere; }
+
+details.cartao > summary {
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+details.cartao > summary::-webkit-details-marker { display: none; }
+details.cartao > summary::after { content: " ▾"; color: var(--texto-fraco); }
+details.cartao[open] > summary::after { content: " ▴"; }
+details.cartao > summary + * { margin-top: var(--esp-2); }
+
+@media (max-width: 420px) {
+  .faixa-dias { gap: 4px; }
+  .faixa-dia { padding: 6px 1px; }
+  .faixa-marca { font-size: 0.92rem; }
+  .falta-hoje-numeros { font-size: 1.02rem; }
+}

@@ -62,6 +62,10 @@ durante uma edição em andamento. Origens de edição válidas: `painel-histori
 
 ## Changelog
 
+- **v57 (2026-12-19):** Pacote 3 do painel de abas — herói "Falta hoje" único (helper `faltaEntregar()`): falta confirmada + projeção com pendente, relógio só a partir das 19h, aviso de rejeição visível; mesmo bloco no Hoje e no Registrar.
+- **v57:** Registrar enxuto — detalhe de hoje e últimas entregas em `<details>`; pós-envio com selo "⏳ Aguardando aprovação — ainda não contou" + "Corrigir esta entrega"/"Ver minhas entregas"; aprovada sem botão Editar ("Aprovada — pra corrigir, chama um oficial"); botão "Enviar entrega" com subtexto.
+- **v57:** faixa da semana no Hoje (7 dias, 5 estados, dia passado tocável com detalhe) + botão "Ver semanas anteriores"; Minhas entregas com resumo coerente com o herói.
+
 - **v56 (2026-12-19):** Pacotes 0+1+2 do painel de abas — bug do aviso de entrega corrigido, fichas filtradas por permissão no banco (membro comum só vê o público dos outros), códigos de entrada mascarados, prévia antes de copiar texto pro grupo e confirms nomeados no destrutivo.
 - **v56:** registro único de navegação (menu/barra/badges derivam de uma lista) + smoke de ids no verificar.py; barra por frequência (Aprovar entra pro admin, Registro sai e vira card "Falta seu ID" no Hoje).
 - **v56:** onda 1 de nomes (Hoje, Minhas entregas, Entregas pendentes, Minha ficha), topo de 1 linha, três pesos de cartão, bento do admin "Fecharam hoje X/Y · N travando" com minis tocáveis e linha "Você" fixa no Ranking.
