@@ -111,6 +111,11 @@ const estado = {
   abasAtuais: [],       // abas montadas (pra mostrarPainel achar o rótulo)
   editandoId: null,     // id da entrega em edição, ou null
   origemEdicao: "painel-historico",
+  origemFiltroEntregas: "pendentes", // filtro de Entregas pendentes ao lançar a edição
+  filtroEntregasGestao: "pendentes", // "pendentes" (fila) ou "todas" (Todas as entregas)
+  semanasCarregando: false, // semanas anteriores carregando (lazy, dentro do Hoje)
+  baseFormularios: {},  // valores pós-render pra detectar formulário sujo (Q4)
+  filaAncorou: false,   // a fila ancorou o scroll neste render (não sobrescrever)
   semanaAnterior: null, // { offset, metas, entregas } da semana escolhida
   diasSemFarm: [],
   rankingErro: false,
@@ -629,7 +634,7 @@ function htmlFaixaSemana(resumo) {
     <div class="faixa-dias">${celulas}</div>
     ${detalhe}
     <p class="dica">📅 ${resumo.diasFechados} de ${resumo.diasFarmDecorridos} dias fechados até hoje.</p>
-    <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-semanas">Ver semanas anteriores</button></div>
+    <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-abrir-semanas="1">Ver semanas anteriores</button></div>
   </div>`;
 }
 function renderizarFaixaSemana() {
@@ -1091,9 +1096,6 @@ async function carregarTudo() {
     renderizarComPreservacao(admin);
     estado.assinaturaDados = assinaturaAtual();
     iniciarAoVivo();
-    if (abaAtiva === "painel-semanas") {
-      await carregarSemanaAnterior(estado.semanaAnterior?.offset ?? 1, admin || temPermissao("relatorios_ver"));
-    }
     mostrarTela("tela-app");
     // Salvar uma opção não joga a pessoa pro topo da página.
     if (jaEstavaNoApp) window.scrollTo(0, rolagemAnterior);
@@ -1116,16 +1118,15 @@ const NAVEGACAO = [
   { id: "painel-ranking", rotulo: "Hoje", rotuloCurto: "Hoje", grupo: "Farm", barra: { membro: 1, lideranca: 1, admin: 1 } },
   { id: "painel-registrar", rotulo: "Registrar", rotuloCurto: "Registrar", grupo: "Farm", barra: { membro: 2, lideranca: 2 }, soMembro: true },
   { id: "painel-historico", rotulo: "Minhas entregas", rotuloCurto: "Entregas", grupo: "Farm", barra: { membro: 3, lideranca: 3 }, soMembro: true },
-  { id: "painel-semanas", rotulo: "Semanas anteriores", rotuloCurto: "Semanas", grupo: "Farm" },
-  { id: "painel-registro", rotulo: "Minha ficha", rotuloCurto: "Ficha", grupo: "Clã", badge: "id" },
-  { id: "painel-resumo", rotulo: "Resumo do clã", rotuloCurto: "Resumo", grupo: "Comando", permissao: ["relatorios_ver"] },
-  { id: "painel-lideranca", rotulo: "Liderança", rotuloCurto: "Liderança", grupo: "Comando", barra: { lideranca: 4, admin: 3 }, lideranca: true },
-  { id: "painel-aprovar-entregas", rotulo: "Entregas pendentes", rotuloCurto: "Aprovar", grupo: "Comando", barra: { lideranca: 3, admin: 2 }, permissao: ["farm_aprovar_entregas"], badge: "entregas" },
-  { id: "painel-aprovacoes", rotulo: "Aprovações", rotuloCurto: "Aprovações", grupo: "Comando", permissao: ["aprovacoes_membros"], badge: "cadastros" },
-  { id: "painel-metas", rotulo: "Metas", rotuloCurto: "Metas", grupo: "Comando", permissao: ["farm_metas"] },
-  { id: "painel-lideres", rotulo: "Comando", rotuloCurto: "Comando", grupo: "Comando", permissao: ["farm_oficiais"] },
-  { id: "painel-permissoes", rotulo: "Patentes e permissões", rotuloCurto: "Patentes", grupo: "Comando", permissao: ["permissoes_gerenciar", "patentes_gerenciar"] },
-  { id: "painel-historico-geral", rotulo: "Entregas da semana", rotuloCurto: "Entregas", grupo: "Comando", permissao: ["farm_aprovar_entregas", "relatorios_ver"] },
+  { id: "painel-registro", rotulo: "Minha ficha", rotuloCurto: "Ficha", grupo: "Clã", soMembro: true, badge: "id" },
+  { id: "painel-gerenciar-fichas", rotulo: "Gerenciar fichas", rotuloCurto: "Fichas", grupo: "Gestão", permissao: ["membros_gerenciar"] },
+  { id: "painel-resumo", rotulo: "Números da semana", rotuloCurto: "Números", grupo: "Gestão", permissao: ["relatorios_ver"] },
+  { id: "painel-lideranca", rotulo: "Liderança", rotuloCurto: "Liderança", grupo: "Gestão", barra: { lideranca: 4, admin: 3 }, lideranca: true },
+  { id: "painel-aprovar-entregas", rotulo: "Entregas pendentes", rotuloCurto: "Aprovar", grupo: "Gestão", barra: { lideranca: 3, admin: 2 }, permissao: ["farm_aprovar_entregas", "relatorios_ver"], badge: "entregas" },
+  { id: "painel-aprovacoes", rotulo: "Membros e códigos", rotuloCurto: "Membros", grupo: "Gestão", permissao: ["aprovacoes_membros"], badge: "cadastros" },
+  { id: "painel-metas", rotulo: "Meta do dia", rotuloCurto: "Meta", grupo: "Gestão", permissao: ["farm_metas"] },
+  { id: "painel-lideres", rotulo: "Quem recebe", rotuloCurto: "Recebe", grupo: "Gestão", permissao: ["farm_oficiais"] },
+  { id: "painel-permissoes", rotulo: "Patentes", rotuloCurto: "Patentes", grupo: "Gestão", permissao: ["permissoes_gerenciar", "patentes_gerenciar"] },
   { id: "painel-inicio", rotulo: "Início", rotuloCurto: "Início", grupo: "Clã", excecao: "seguidor" }
 ];
 const PAINEIS_EXCECAO = new Set(NAVEGACAO.filter(n => n.excecao).map(n => n.id));
@@ -1146,12 +1147,13 @@ function pendentesEntregasTotal() {
   return estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
 }
 function rotuloNav(item, admin) {
-  if (item.id === "painel-registro") {
-    return (admin || temPermissao("membros_gerenciar")) ? "Fichas" : "Minha ficha";
-  }
   if (item.id === "painel-aprovar-entregas") {
     const n = pendentesEntregasTotal();
     return n ? `Entregas pendentes (${n})` : "Entregas pendentes";
+  }
+  if (item.id === "painel-aprovacoes") {
+    const n = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor").length;
+    return n ? `Membros e códigos (${n})` : "Membros e códigos";
   }
   return item.rotulo;
 }
@@ -1187,19 +1189,16 @@ function montarAbas(admin) {
     btn.type = "button";
     btn.className = "menu-item" + (aba.id === abaInicial ? " ativa" : "");
     const rotuloItem = document.createElement("span");
-    rotuloItem.innerHTML = `${iconeMenu(aba)}<span>${escapar(aba.rotulo)}</span>`;
+    rotuloItem.innerHTML = `${iconeMenu(aba)}<span class="menu-item-rotulo" data-aba-rotulo="${aba.id}">${escapar(aba.rotulo)}</span>`;
     btn.appendChild(rotuloItem);
     const badgeItem = document.createElement("span");
     badgeItem.className = "menu-item-badge oculto";
     badgeItem.dataset.aba = aba.id;
     btn.appendChild(badgeItem);
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       mostrarPainel(aba.id);
       fecharMenu();
       window.scrollTo(0, 0);
-      if (aba.id === "painel-semanas" && !estado.semanaAnterior) {
-        await carregarSemanaAnterior(1, admin || temPermissao("relatorios_ver"));
-      }
     });
     nav.appendChild(btn);
   });
@@ -1220,16 +1219,15 @@ const ICONES_MENU = {
   "painel-registrar": svgMenu('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>'),
   "painel-historico": svgMenu('<path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3H4z"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 13h4"/>'),
   "painel-ranking": svgMenu('<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4"/><path d="M12 14v3M8.5 20h7M12 17l-1.8 3h3.6z"/>'),
-  "painel-semanas": svgMenu('<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
   "painel-registro": svgMenu('<circle cx="12" cy="14" r="5"/><path d="M12 11.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 13.6l2-.3z" fill="currentColor" stroke="none"/><path d="M8.5 3.5 12 9l3.5-5.5"/>'),
+  "painel-gerenciar-fichas": svgMenu('<rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
   "painel-resumo": svgMenu('<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'),
   "painel-lideranca": svgMenu('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'),
   "painel-aprovar-entregas": svgMenu('<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>'),
   "painel-aprovacoes": svgMenu('<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.8-3.2 3-5 6-5s5.2 1.8 6 5"/><path d="M16 5.5a3.5 3.5 0 0 1 0 6.5M18.5 15.4c1.4.8 2.3 2.3 2.7 4.6"/>'),
   "painel-metas": svgMenu('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>'),
   "painel-lideres": svgMenu('<path d="M4 17l-1.2-8L8 13l4-6 4 6 5.2-4L20 17z"/><path d="M4.5 20.5h15"/>'),
-  "painel-permissoes": svgMenu('<path d="M5 4l7 4 7-4M5 9l7 4 7-4M5 14l7 4 7-4"/>'),
-  "painel-historico-geral": svgMenu('<path d="M12 3l9 4.5v9L12 21l-9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>')
+  "painel-permissoes": svgMenu('<path d="M5 4l7 4 7-4M5 9l7 4 7-4M5 14l7 4 7-4"/>')
 };
 function iconeMenu(aba) {
   return ICONES_MENU[aba.id] || svgMenu('<circle cx="12" cy="12" r="3"/>');
@@ -1302,7 +1300,7 @@ function renderizarBento(linhas) {
             <p class="rotulo">Hoje no clã</p>
             <p class="bento-falta">Fecharam hoje ${fecharamHoje}/${ativos} · ${travando} travando o fechamento${maisAntigaH !== null ? ` · pendente mais antiga há ${maisAntigaH}h` : ""}</p>
             <p class="bento-falta">${metas ? `Meta diária: ${RECURSOS.map(r => `${r.svg} ${metas[r.chave]}`).join(" · ")} por membro/dia` : "Sem meta diária definida nesta semana."}${eventoHoje ? " · 🎉 hoje é dia de evento" : ""}</p>
-            ${metas && ativos ? `<details class="bento-media"><summary>Média do clã hoje: ${media}%</summary><p class="dica">A média mistura quem fechou com quem nem começou — quem decide é o "travando" acima e a Liderança.</p></details>` : ""}
+            ${metas && ativos ? `<details class="bento-media" data-chave-detalhes="bento-media"><summary>Média do clã hoje: ${media}%</summary><p class="dica">A média mistura quem fechou com quem nem começou — quem decide é o "travando" acima e a Liderança.</p></details>` : ""}
           </div>
         </div>
         <button type="button" class="cartao cartao-discreto bento-mini bento-tocavel" data-ir-painel="painel-aprovar-entregas"><span class="bento-numero">${pendEntregas}</span><span class="bento-legenda">entregas pendentes ›</span></button>
@@ -1459,7 +1457,7 @@ function cartaoFilaEntrega(i) {
         <span class="quem">${escapar(i.nome)}</span>
         <span class="valores"> — ${i.valoresTxt}</span><br>
         <span class="fila-contexto">${i.bloqueando ? "🔥 " : ""}${escapar(i.contextoTxt)} · ${i.idadeTxt}</span><br>
-        <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
+        <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem oficial informado"}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
       </div>
       <div class="acoes">${acoes}</div>
     </li>`;
@@ -1525,8 +1523,69 @@ function renderizarFila() {
   if (estado.filaAncora) {
     const alvo = caixa.querySelector(`[data-fila-item="${CSS.escape(estado.filaAncora)}"]`);
     estado.filaAncora = null;
-    if (alvo) alvo.scrollIntoView({ block: "nearest" });
+    if (alvo) { alvo.scrollIntoView({ block: "nearest" }); estado.filaAncorou = true; }
   }
+}
+
+// Todas as entregas: leitura da semana dentro de Entregas pendentes.
+// Quem só lê (relatorios_ver) vê tudo sem botões de decisão/edição.
+function renderizarTodasEntregas() {
+  const caixa = el("historico-geral");
+  if (!caixa) return;
+  const podeEditar = temPermissao("farm_aprovar_entregas");
+  const dica = el("dica-todas-entregas");
+  if (dica) {
+    dica.textContent = podeEditar
+      ? "Todas as entregas desta semana, com o status de cada uma. Editar volta a entrega pra análise."
+      : "Todas as entregas desta semana, com o status de cada uma. Somente leitura — sua patente lê as entregas, mas não aprova nem edita.";
+  }
+  const nomePorId = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
+  caixa.innerHTML = estado.todasEntregas.length
+    ? `<ul class="lista">${estado.todasEntregas.map(e => `
+        <li>
+          <div>
+            <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
+            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
+          </div>
+          ${podeEditar ? `<div class="acoes">
+            <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
+            <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
+          </div>` : ""}
+        </li>`).join("")}</ul>`
+    : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda.</p>`;
+}
+
+// Entregas pendentes com filtro: fila de decisões ou Todas as entregas.
+function renderizarEntregasGestao() {
+  const secaoFila = el("secao-fila-entregas");
+  const secaoTodas = el("secao-todas-entregas");
+  if (!secaoFila || !secaoTodas) { renderizarFila(); return; }
+  const podeDecidir = temPermissao("farm_aprovar_entregas");
+  const podeCadastros = temPermissao("aprovacoes_membros");
+  const podeLerTodas = podeDecidir || temPermissao("relatorios_ver");
+  let filtro = estado.filtroEntregasGestao === "todas" ? "todas" : "pendentes";
+  if (!podeDecidir && !podeCadastros) filtro = "todas"; // só leitura: direto em Todas
+  if (!podeLerTodas) filtro = "pendentes";
+  estado.filtroEntregasGestao = filtro;
+  const soLeitura = !podeDecidir && !podeCadastros;
+  el("filtro-entregas-gestao")?.classList.toggle("oculto", soLeitura);
+  document.querySelectorAll("[data-filtro-entregas]").forEach(b => {
+    const ativo = b.dataset.filtroEntregas === filtro;
+    b.classList.toggle("ativa", ativo);
+    b.setAttribute("aria-pressed", ativo ? "true" : "false");
+  });
+  const itensFila = montarItensFila().filter(i => i.tipo !== "entrega" || podeDecidir);
+  const contPend = el("contagem-filtro-pendentes");
+  if (contPend) contPend.textContent = String(itensFila.length);
+  const contTodas = el("contagem-filtro-todas");
+  if (contTodas) contTodas.textContent = String(estado.todasEntregas.length);
+  const titulo = el("entregas-gestao-titulo");
+  if (titulo) titulo.textContent = filtro === "todas" ? "Todas as entregas" : "Fila de decisões";
+  secaoFila.classList.toggle("oculto", filtro !== "pendentes");
+  secaoTodas.classList.toggle("oculto", filtro !== "todas");
+  renderizarFila();
+  renderizarTodasEntregas();
 }
 
 // Chave do próximo item da fila depois do item decidido (âncora de scroll).
@@ -1548,7 +1607,7 @@ function mostrarPainel(id) {
   const permitido = !item || PAINEIS_EXCECAO.has(id) || itemVisivel(item, admin)
     || (id === "painel-registrar" && Boolean(estado.editandoId));
   if (!permitido) return;
-  if (id === "painel-aprovar-entregas") { estado.filaOrdem = null; estado.filaNovos = 0; renderizarFila(); }
+  if (id === "painel-aprovar-entregas") { estado.filaOrdem = null; estado.filaNovos = 0; renderizarEntregasGestao(); }
   lembrarAba(id);
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   painel.classList.remove("oculto");
@@ -1601,6 +1660,19 @@ function atualizarBadge(admin) {
     b.textContent = b.dataset.aba === "painel-registro" && n ? "!" : n > 99 ? "99+" : String(n);
     b.classList.toggle("oculto", n === 0);
   });
+  // Rótulos com contagem (Entregas pendentes (n), Membros e códigos (n))
+  // atualizam no lugar — sem remontar o menu nem trocar o painel ativo (Q4).
+  document.querySelectorAll("[data-aba-rotulo]").forEach(s => {
+    const item = NAVEGACAO.find(n => n.id === s.dataset.abaRotulo);
+    if (item) s.textContent = rotuloNav(item, admin);
+  });
+  estado.abasAtuais.forEach(a => {
+    const item = NAVEGACAO.find(n => n.id === a.id);
+    if (item) a.rotulo = rotuloNav(item, admin);
+  });
+  const painelAtivo = document.querySelector(".painel:not(.oculto)")?.id || "";
+  const abaAtivaObj = estado.abasAtuais.find(a => a.id === painelAtivo);
+  if (abaAtivaObj && !estado.editandoId) el("secao-atual").textContent = abaAtivaObj.rotulo;
 }
 
 // ---------- menu lateral (☰) ----------
@@ -1672,14 +1744,14 @@ function pendenciasComando() {
   if (cadastros) itens.push({ texto: `👥 ${cadastros} ${cadastros === 1 ? "cadastro" : "cadastros"} aguardando aprovação`, painel: "painel-aprovacoes", permissao: "aprovacoes_membros" });
   if (!estado.metas) itens.push({ texto: "🎯 Meta diária não definida", painel: "painel-metas", permissao: "farm_metas" });
   const semId = estado.registros.filter(fichaIncompleta).length;
-  if (semId) itens.push({ texto: `🪪 ${semId} ${semId === 1 ? "ficha incompleta" : "fichas incompletas"} (falta ID, idade ou nível)`, painel: "painel-registro", permissao: "membros_gerenciar" });
+  if (semId) itens.push({ texto: `🪪 ${semId} ${semId === 1 ? "ficha incompleta" : "fichas incompletas"} (falta ID, idade ou nível)`, painel: "painel-gerenciar-fichas", permissao: "membros_gerenciar" });
   const testes = estado.registros.filter(testeVencendo).length;
-  if (testes) itens.push({ texto: `🟨 ${testes} ${testes === 1 ? "teste vencendo ou vencido" : "testes vencendo ou vencidos"}`, painel: "painel-registro", permissao: "membros_gerenciar" });
+  if (testes) itens.push({ texto: `🟨 ${testes} ${testes === 1 ? "teste vencendo ou vencido" : "testes vencendo ou vencidos"}`, painel: "painel-gerenciar-fichas", permissao: "membros_gerenciar" });
   const oficiais = estado.lideres.filter(oficialSemConta).length;
-  if (oficiais) itens.push({ texto: `👑 ${oficiais} ${oficiais === 1 ? "oficial" : "oficiais"} do Comando sem conta de membro`, painel: "painel-lideres", permissao: "farm_oficiais" });
+  if (oficiais) itens.push({ texto: `👑 ${oficiais} ${oficiais === 1 ? "oficial" : "oficiais"} sem conta de membro`, painel: "painel-lideres", permissao: "farm_oficiais" });
   const seteDias = Date.now() - 7 * 86400000;
   const idsAlterados = estado.todosPerfis.filter(p => p.id_alterado_em && new Date(p.id_alterado_em).getTime() > seteDias).length;
-  if (idsAlterados) itens.push({ texto: `🔁 ${idsAlterados} ${idsAlterados === 1 ? "ID no Oxide alterado" : "IDs no Oxide alterados"} esta semana`, painel: "painel-registro", permissao: "membros_gerenciar" });
+  if (idsAlterados) itens.push({ texto: `🔁 ${idsAlterados} ${idsAlterados === 1 ? "ID no Oxide alterado" : "IDs no Oxide alterados"} esta semana`, painel: "painel-gerenciar-fichas", permissao: "membros_gerenciar" });
   return itens;
 }
 function renderizarPendenciasComando() {
@@ -1688,9 +1760,9 @@ function renderizarPendenciasComando() {
   const gestao = estado.perfil?.role === "admin" || temAlgumaPermissao(["membros_gerenciar", "aprovacoes_membros", "relatorios_ver", "farm_aprovar_entregas", "membros_patentes", "farm_metas", "farm_oficiais"]);
   if (!gestao) { caixa.innerHTML = ""; return; }
   const itens = pendenciasComando().filter(i => !i.permissao || temPermissao(i.permissao));
-  if (!itens.length) { caixa.innerHTML = `<p class="dica">✅ Nada pendente pro Comando agora.</p>`; return; }
+  if (!itens.length) { caixa.innerHTML = `<p class="dica">✅ Nada pendente pra gestão agora.</p>`; return; }
   const linha = (i) => `<button type="button" class="pendencia-item" data-ir-painel="${i.painel}">${escapar(i.texto)} <span>›</span></button>`;
-  caixa.innerHTML = `<h3 class="subtitulo-secao">Pendências do Comando</h3>
+  caixa.innerHTML = `<h3 class="subtitulo-secao">Pendências da gestão</h3>
     ${itens.slice(0, 3).map(linha).join("")}
     ${itens.length > 3 ? `<div class="pendencias-extras oculto">${itens.slice(3).map(linha).join("")}</div><button type="button" class="btn btn-mini btn-secundario" data-ver-pendencias="1">Ver todas (${itens.length})</button>` : ""}`;
 }
@@ -2082,7 +2154,7 @@ function renderizarLideranca() {
   };
   if (!estado.metas) {
     caixaRitmo.innerHTML = `<p class="vazio">Meta diária ainda não definida — sem meta, não tem ritmo pra medir.</p>
-      ${temPermissao("farm_metas") ? `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>` : ""}`;
+      ${temPermissao("farm_metas") ? `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir meta do dia</button></div>` : ""}`;
   } else if (!linhas.length) {
     caixaRitmo.innerHTML = `<p class="vazio">Nenhum membro ativo pra medir ainda.</p>`;
   } else {
@@ -2135,23 +2207,23 @@ function renderizarLideranca() {
         ].filter(Boolean).join(" · ");
         return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: atual <strong>${s.meta_atual}/dia</strong> → sugerida <strong>${s.meta_sugerida}/dia</strong><br><span class="quando">${escapar(s.motivo || "")}${evidencia ? `<br>Base: ${evidencia}.` : ""}</span></p>`;
       }).join("")}
-      <p class="dica"><strong>Sugestão automática. Quem define a meta é a liderança.</strong> O botão só pré-preenche o formulário de Metas — nada é salvo sem você conferir e salvar.</p>
-      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-usar-meta-sugerida="1">Usar como base em Metas (semana de ${proxTxt})</button></div>`;
+      <p class="dica"><strong>Sugestão automática. Quem define a meta é a liderança.</strong> O botão só pré-preenche o formulário da Meta do dia — nada é salvo sem você conferir e salvar.</p>
+      <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-usar-meta-sugerida="1">Usar como base na Meta do dia (semana de ${proxTxt})</button></div>`;
   }
 
   // 4) Outras sugestões
   const caixaSug = el("lideranca-sugestoes");
   const cartoes = [];
   if (!estado.metas) {
-    cartoes.push(`<div class="lideranca-membro"><p class="dica">🎯 <strong>Meta diária não definida.</strong> Define em Metas pra o ritmo aparecer.</p>
-      ${temPermissao("farm_metas") ? `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>` : ""}</div>`);
+    cartoes.push(`<div class="lideranca-membro"><p class="dica">🎯 <strong>Meta diária não definida.</strong> Define na Meta do dia pra o ritmo aparecer.</p>
+      ${temPermissao("farm_metas") ? `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir meta do dia</button></div>` : ""}</div>`);
   }
   const fichasPendentes = (estado.registros || []).filter(r =>
     ["ativo", "aprovado", "em_teste"].includes(r.status)
     && (fichaIncompleta(r) || (r.nome || "").trim() === "A identificar" || !(r.id_oxide || "").trim()));
   if (fichasPendentes.length) {
     cartoes.push(`<div class="lideranca-membro"><p class="dica">🪪 <strong>${fichasPendentes.length} ${fichasPendentes.length === 1 ? "ficha" : "fichas"} pra completar</strong> (sem ID, nome ou nível): ${fichasPendentes.slice(0, 6).map(r => escapar(r.codigo || `D-${String(r.numero).padStart(3, "0")}`)).join(", ")}${fichasPendentes.length > 6 ? "…" : ""}</p>
-      <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-registro">Completar fichas</button></div></div>`);
+      <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-gerenciar-fichas">Completar fichas</button></div></div>`);
   }
   const oficiaisSemLogin = (estado.lideres || []).filter(oficialSemConta);
   for (const lider of oficiaisSemLogin) {
@@ -2186,7 +2258,7 @@ function textoAberturaDomingo() {
   return `💀 SEMANA NOVA — DEAD FARM
 Semana de ${semana.texto} (domingo a sábado).
 Meta diária: ${metasTxt || "a definir"} por dia — zera à meia-noite: o que não entregar no dia, perdeu.
-Registra cada entrega no site e escolhe o Comando que recebeu. Só conta depois da aprovação.
+Registra cada entrega no site e escolhe quem recebeu. Só conta depois da aprovação.
 https://deadfarm.vercel.app`;
 }
 
@@ -2214,15 +2286,15 @@ function renderizarChecklist() {
   const grupoDomingo = `
     <h3 class="subtitulo-secao">🌅 Abertura de domingo${diaSemana === 0 ? " — hoje" : ""}</h3>
     ${item("dom-pendencias", `Zerar a fila de decisões (${cla.pendEntregas} ${cla.pendEntregas === 1 ? "entrega" : "entregas"} + ${cla.pendCadastrosMembros} ${cla.pendCadastrosMembros === 1 ? "cadastro" : "cadastros"} pendentes)`, `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-aprovar-entregas">Abrir fila</button>`)}
-    ${item("dom-meta", estado.metas ? `Meta da semana conferida: ${RECURSOS.map(r => `${r.emoji} ${estado.metas[r.chave]}`).join(" · ")} por dia` : "Definir a meta diária da semana", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Metas</button>`)}
-    ${item("dom-eventos", eventosSemana.length ? `Dias de evento da semana marcados: ${eventosSemana.map(d => formatarDataCurta(d.data)).join(", ")}` : "Marcar dias de evento da semana, se houver", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Dias sem farm</button>`)}
+    ${item("dom-meta", estado.metas ? `Meta da semana conferida: ${RECURSOS.map(r => `${r.emoji} ${estado.metas[r.chave]}`).join(" · ")} por dia` : "Definir a meta diária da semana", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Meta do dia</button>`)}
+    ${item("dom-eventos", eventosSemana.length ? `Dias de evento da semana marcados: ${eventosSemana.map(d => formatarDataCurta(d.data)).join(", ")}` : "Marcar dias de evento da semana, se houver", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Dias de evento</button>`)}
     ${item("dom-texto", "Colar o texto de abertura no grupo", `<button type="button" class="btn btn-mini btn-primario" data-copiar-abertura="1">Copiar abertura</button>`)}`;
   const grupoSabado = `
     <h3 class="subtitulo-secao">🌙 Fechamento de sábado${diaSemana === 6 ? " — hoje" : ""}</h3>
     ${item("sab-pendencias", `Decidir todas as entregas pendentes (${cla.pendEntregas} na fila) — o dia conta pela data da entrega`, `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-aprovar-entregas">Abrir fila</button>`)}
     ${item("sab-cobranca", `Última cobrança de quem travou (${cla.travando} travando o fechamento)`, `<button type="button" class="btn btn-mini btn-secundario" data-copiar-cobranca-dia="1">Copiar cobrança</button>`)}
     ${item("sab-texto", "Colar o fechamento da semana no grupo", `<button type="button" class="btn btn-mini btn-primario" data-copiar-fechamento="1">Copiar fechamento</button>`)}
-    ${item("sab-meta", "Conferir a meta sugerida pra semana que vem", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Metas</button>`)}`;
+    ${item("sab-meta", "Conferir a meta sugerida pra semana que vem", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Meta do dia</button>`)}`;
   caixa.innerHTML = (diaSemana === 6 ? grupoSabado + grupoDomingo : grupoDomingo + grupoSabado)
     + `<p class="dica">Marcação só nesta tela — não grava nada. Semana ${semana.textoCurto}.</p>`;
 }
@@ -2237,7 +2309,7 @@ function renderizarTudo(admin) {
   renderizarDiasSemFarm();
   const selNovoLider = el("novo-lider-cargo");
   if (selNovoLider) selNovoLider.innerHTML = opcoesPatentesPorNome(selNovoLider.value || "COMANDO");
-  renderizarRegistro(admin || temAlgumaPermissao(["membros_gerenciar", "membros_patentes"]));
+  renderizarRegistro(admin);
   renderizarPermissoes();
 
   // Líderes no formulário de entrega
@@ -2245,9 +2317,9 @@ function renderizarTudo(admin) {
   // Lembra o último Comando escolhido, mesmo se a página recarregar.
   const liderSelecionado = seletorLider.value || estado.minhasEntregas[0]?.lider || lerGuardado("claDeadComando") || "";
   seletorLider.innerHTML = estado.lideres.length
-    ? `<option value="">Escolhe o Comando…</option>` +
+    ? `<option value="">Escolhe quem recebeu…</option>` +
       estado.lideres.map(l => `<option value="${escapar(l.nome)}" data-cargo="${escapar(l.cargo || "COMANDO")}">${escapar(l.nome)} — ${escapar(l.cargo || "COMANDO")}</option>`).join("")
-    : `<option value="">Nenhum Comando cadastrado ainda</option>`;
+    : `<option value="">Nenhum oficial cadastrado ainda</option>`;
   if (liderSelecionado && ![...seletorLider.options].some(o => o.value === liderSelecionado)) {
     const opcao = document.createElement("option");
     opcao.value = liderSelecionado;
@@ -2326,7 +2398,6 @@ function renderizarTudo(admin) {
     : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda. <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-registrar">Registrar minha primeira entrega</button></p>`;
 
   renderizarRanking();
-  montarSeletorSemanas();
 
   const gestao = admin || temAlgumaPermissao(["membros_gerenciar", "aprovacoes_membros", "relatorios_ver", "farm_aprovar_entregas", "membros_patentes", "farm_metas", "farm_oficiais"]);
   if (!gestao) return;
@@ -2351,7 +2422,7 @@ function renderizarTudo(admin) {
   const porLider = new Map();
   for (const e of estado.todasEntregas) {
     if (statusEntrega(e) !== "aprovada") continue;
-    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem Comando informado";
+    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem oficial informado";
     if (!porLider.has(nome)) porLider.set(nome, []);
     porLider.get(nome).push(e);
   }
@@ -2365,9 +2436,9 @@ function renderizarTudo(admin) {
       <br>👀 <strong>${seguidores.length}</strong> ${seguidores.length === 1 ? "seguidor" : "seguidores"} acompanhando o clã.
       ${cla.pendEntregas ? `<br>⏳ <strong>${cla.pendEntregas}</strong> ${cla.pendEntregas === 1 ? "entrega" : "entregas"} na fila de decisões.` : ""}
       ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> ${pendentes.length === 1 ? "cadastro" : "cadastros"} aguardando aprovação.` : ""}
-      ${estado.metas ? "" : `<br>⚠️ A meta diária desta semana ainda não foi definida.${temPermissao("farm_metas") ? ` <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta diária da semana passada</button>` : ""}` : ""}`}
+      ${estado.metas ? "" : `<br>⚠️ A meta diária desta semana ainda não foi definida.${temPermissao("farm_metas") ? ` <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir meta do dia</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta diária da semana passada</button>` : ""}` : ""}`}
     </p>
-    <details class="resumo-totais">
+    <details class="resumo-totais" data-chave-detalhes="resumo-totais">
       <summary>Totais da semana</summary>
       <div class="resumo-numeros">
         ${RECURSOS.map(r => `
@@ -2377,7 +2448,7 @@ function renderizarTudo(admin) {
           </div>`).join("")}
       </div>
       ${porLider.size ? `
-      <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
+      <h3 class="subtitulo-secao">Recebido pelos oficiais (aprovado)</h3>
       <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
         const t = somarEntregas(lista);
         return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
@@ -2385,8 +2456,8 @@ function renderizarTudo(admin) {
       }).join("")}</ul>` : ""}
     </details>`;
 
-  // Fila única de decisões (entregas + cadastros, ordem congelada na sessão)
-  renderizarFila();
+  // Fila única de decisões + Todas as entregas (filtro dentro do mesmo painel)
+  renderizarEntregasGestao();
 
   // Líderes cadastrados
   el("lista-lideres").innerHTML = estado.lideres.length
@@ -2413,7 +2484,7 @@ function renderizarTudo(admin) {
             <button type="button" class="btn btn-mini btn-remover" data-excluir-lider="${l.id}">Remover</button>
           </div>
         </li>`; }).join("")}</ul>`
-    : `<p class="vazio">Nenhum Comando cadastrado. Adicione os oficiais acima pra os membros poderem registrar entregas.</p>`;
+    : `<p class="vazio">Nenhum oficial cadastrado. Adicione os oficiais acima pra os membros poderem registrar entregas.</p>`;
 
   el("tabela-membros").innerHTML = membrosFarm.length ? `
     <div class="tabela-wrap"><table>
@@ -2437,7 +2508,7 @@ function renderizarTudo(admin) {
           </tr>`).join("")}
       </tbody>
     </table></div>`
-    : `<p class="vazio">Nenhum membro aprovado ainda. Aprove os cadastros na aba Aprovações.</p>`;
+    : `<p class="vazio">Nenhum membro aprovado ainda. Aprove os cadastros em Membros e códigos.</p>`;
 
   el("lista-pendentes").innerHTML = (pendentes.length
     ? `<ul class="lista">${pendentes.map(p => {
@@ -2523,6 +2594,16 @@ function renderizarTudo(admin) {
         </li>`).join("")}</ul>`
     : `<p class="vazio">Nenhum código criado. Crie um código e passe só para os membros do clã.</p>`;
 
+  // Contadores nos títulos de Membros e códigos
+  const contPendentes = el("contagem-pendentes");
+  if (contPendentes) contPendentes.textContent = pendentes.length ? `(${pendentes.length})` : "";
+  const contAprovados = el("contagem-aprovados");
+  if (contAprovados) contAprovados.textContent = String(aprovados.length);
+  const contSeguidores = el("contagem-seguidores");
+  if (contSeguidores) contSeguidores.textContent = String(seguidores.length);
+  const contCodigos = el("contagem-codigos");
+  if (contCodigos) contCodigos.textContent = String(estado.codigosEntrada.length);
+
   // Metas atuais no formulário
   const btnRepetir = el("btn-repetir-meta");
   if (btnRepetir) {
@@ -2540,22 +2621,6 @@ function renderizarTudo(admin) {
   el("meta-sulfur").value = estado.metas?.sulfur ?? 0;
   el("meta-madeira").value = estado.metas?.madeira ?? 0;
 
-  // Histórico geral
-  const nomePorId = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
-  el("historico-geral").innerHTML = estado.todasEntregas.length
-    ? `<ul class="lista">${estado.todasEntregas.map(e => `
-        <li>
-          <div>
-            <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
-            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
-          </div>
-          ${temPermissao("farm_aprovar_entregas") ? `<div class="acoes">
-            <button type="button" class="btn btn-mini btn-secundario" data-editar-entrega="${e.id}">Editar</button>
-            <button type="button" class="btn btn-mini btn-remover" data-excluir-entrega="${e.id}">Excluir</button>
-          </div>` : ""}
-        </li>`).join("")}</ul>`
-    : `<p class="vazio">Nenhuma entrega registrada nesta semana ainda.</p>`;
 }
 
 // ---------- registro oficial (patentes + códigos D-001) ----------
@@ -2721,27 +2786,24 @@ async function compartilharCarteirinha(r) {
   }
   baixarCarteirinha(r);
 }
-function renderizarRegistro(admin) {
-  const caixa = el("lista-registros");
-  if (!caixa) return;
-  const podeGerenciar = admin || temPermissao("membros_gerenciar");
-  el("registro-admin")?.classList.toggle("oculto", !podeGerenciar);
-  const registros = [...estado.registros].sort((a, b) => a.numero - b.numero);
-  const ativos = registros.filter(r => r.status === "ativo" || r.status === "aprovado").length;
-  const emTeste = registros.filter(r => r.status === "em_teste").length;
-  const anteriores = registros.filter(r => r.numero < 33).length;
-  const identificar = registros.filter(r => r.nome === "A identificar").length;
-  // Meu registro: a ficha é ligada ao ID no Oxide (única coisa que não muda nunca), não ao nick nem à conta.
+function meuRegistroAtual(registros, admin) {
+  // A ficha é ligada ao ID no Oxide (única coisa que não muda nunca), não ao nick nem à conta.
   const meuIdOxide = normalizarNick(estado.perfil?.id_oxide);
-  const meuRegistro = admin ? null : (registros.find(r => r.completa !== false && meuIdOxide && normalizarNick(r.id_oxide) === meuIdOxide) || null);
-  const minhaPatente = patentePorId(estado.perfil?.patente_id);
-  const minhas = admin
-    ? ["Acesso total do Comando (conta geral)"]
-    : estado.permissoesCatalogo.filter(p => estado.minhasPermissoes.has(p.chave)).map(p => p.rotulo);
-  el("minhas-permissoes").innerHTML = admin ? "" : `
-    <h3 class="subtitulo-secao">Minha ficha</h3>
+  if (admin || !meuIdOxide) return null;
+  return registros.find(r => r.completa !== false && normalizarNick(r.id_oxide) === meuIdOxide) || null;
+}
+
+function renderizarMinhaFicha(admin) {
+  const hero = el("minha-ficha-hero");
+  if (!hero) return;
+  const registros = [...estado.registros].sort((a, b) => a.numero - b.numero);
+  const meuIdOxide = normalizarNick(estado.perfil?.id_oxide);
+  const meuRegistro = meuRegistroAtual(registros, admin);
+  hero.innerHTML = admin
+    ? `<p class="quando">A conta geral não tem ficha própria. As fichas do clã ficam em Gerenciar fichas.</p>`
+    : `
     ${meuRegistro
-        ? `${carteirinhaHTML(meuRegistro)}<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button>`
+        ? `<div class="minha-ficha-heroi">${carteirinhaHTML(meuRegistro)}</div><div class="acoes acoes-carteirinha"><button type="button" class="btn btn-mini btn-primario" data-carteirinha="${meuRegistro.id}">🪪 Baixar minha carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${meuRegistro.id}">📤 Compartilhar</button></div>`
         : meuIdOxide
           ? `<p class="quando">Nenhuma ficha com o ID <strong>${escapar(estado.perfil?.id_oxide || "")}</strong> ainda. Confere os números um a um — se estiverem certos, o Comando ainda não completou sua ficha.</p>
              <button type="button" class="btn btn-mini btn-secundario" data-pedir-ajuda-id="1">Pedir ajuda ao Comando</button>`
@@ -2750,6 +2812,38 @@ function renderizarRegistro(admin) {
     <div class="linha-form"><label for="meu-id-oxide">Seu ID no Oxide</label><input id="meu-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40" value="${escapar(estado.perfil?.id_oxide || "")}"><button type="button" class="btn btn-mini btn-primario" data-salvar-id-oxide="1">Salvar ID</button></div>
     <p class="dica">O ID fica no seu perfil dentro do jogo.</p>
     <p class="msg-ok" id="ok-meu-id" role="status"></p><p class="msg-erro" id="erro-meu-id" role="alert"></p>`;
+  const atalhos = el("minha-ficha-atalhos");
+  if (atalhos) {
+    atalhos.innerHTML = temPermissao("membros_gerenciar")
+      ? `<div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-gerenciar-fichas">Gerenciar fichas do clã ›</button></div>`
+      : "";
+  }
+  // Fichas do clã: só a mini-carteirinha pública (código, nick, patente, status).
+  const caixaPub = el("lista-fichas-publicas");
+  if (caixaPub) {
+    caixaPub.innerHTML = registros.length
+      ? `<div class="lista-fichas-publicas">${registros.map(r => `
+          <div class="ficha-publica-item">${miniCarteirinhaHTML(r)}${meuRegistro && r.id === meuRegistro.id ? `<span class="status status-completo">Sua ficha</span>` : ""}</div>`).join("")}</div>`
+      : `<p class="vazio">Nenhuma ficha no registro ainda.</p>`;
+  }
+}
+
+function renderizarGerenciarFichas(admin) {
+  const caixa = el("lista-registros");
+  if (!caixa) return;
+  const podeGerenciar = admin || temPermissao("membros_gerenciar");
+  el("registro-form-details")?.classList.toggle("oculto", !podeGerenciar);
+  if (!podeGerenciar) {
+    caixa.innerHTML = "";
+    const resumoVazio = el("registro-resumo");
+    if (resumoVazio) resumoVazio.innerHTML = "";
+    return;
+  }
+  const registros = [...estado.registros].sort((a, b) => a.numero - b.numero);
+  const ativos = registros.filter(r => r.status === "ativo" || r.status === "aprovado").length;
+  const emTeste = registros.filter(r => r.status === "em_teste").length;
+  const identificar = registros.filter(r => r.nome === "A identificar").length;
+  const meuRegistro = meuRegistroAtual(registros, admin);
   el("registro-resumo").innerHTML = `
     <div class="resumo-numeros">
       <div class="resumo-numero"><span class="valor">${registros.length}</span><span class="legenda">📋 fichas no registro</span></div>
@@ -2757,6 +2851,12 @@ function renderizarRegistro(admin) {
       <div class="resumo-numero"><span class="valor">${ativos}</span><span class="legenda">✅ ativos/aprovados</span></div>
       <div class="resumo-numero"><span class="valor">${identificar}</span><span class="legenda">🔎 a identificar</span></div>
     </div>`;
+  const atalhos = el("gerenciar-atalhos");
+  if (atalhos) {
+    atalhos.innerHTML = admin
+      ? ""
+      : `<div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-registro">‹ Ver minha ficha</button></div>`;
+  }
   const filtro = el("registro-filtro")?.value || "todos";
   const busca = normalizarNick(el("registro-busca")?.value || "");
   const filtrados = registros.filter(r => {
@@ -2770,27 +2870,40 @@ function renderizarRegistro(admin) {
   if (contador) contador.textContent = `${filtrados.length} ${filtrados.length === 1 ? "ficha" : "fichas"}`;
   caixa.innerHTML = filtrados.length ? `<ul class="lista registro-lista">${filtrados.map(r => `
     <li>
-      <details class="ficha-detalhes">
+      <details class="ficha-detalhes" data-chave-detalhes="ficha-${r.id}">
         <summary>
-          <span class="codigo-badge">${escapar(r.codigo)}</span>
-          <span class="quem">${escapar(nomeExibicaoRegistro(r))}</span>
-          <span class="status ${classeStatusRegistro(r.status)}">${rotuloStatusRegistro(r.status)}</span>
-          ${meuRegistro && r.id === meuRegistro.id ? `<span class="status status-completo">Seu registro</span>` : ""}
-          ${prazoTeste(r) ? `<span class="quando">⏳ ${escapar(prazoTeste(r))}</span>` : ""}
+          <span class="codigo-badge ficha-codigo">${escapar(r.codigo)}</span>
+          <span class="quem ficha-nome">${escapar(nomeExibicaoRegistro(r))}</span>
+          <span class="status ${classeStatusRegistro(r.status)} ficha-status">${rotuloStatusRegistro(r.status)}</span>
+          <span class="ficha-extra">${meuRegistro && r.id === meuRegistro.id ? `<span class="status status-completo">Seu registro</span>` : ""}${prazoTeste(r) ? `<span class="quando">⏳ ${escapar(prazoTeste(r))}</span>` : ""}</span>
         </summary>
         <div class="ficha-registro">
           ${r.completa === false ? miniCarteirinhaHTML(r) : carteirinhaHTML(r)}
         </div>
         <div class="acoes">
-          ${(podeGerenciar || (meuRegistro && r.id === meuRegistro.id)) ? `<button type="button" class="btn btn-mini btn-primario" data-carteirinha="${r.id}">🪪 Baixar carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${r.id}">📤 Compartilhar</button>` : ""}
-          ${podeGerenciar ? `<select class="seletor-cargo" data-status-registro="${r.id}" aria-label="Status de ${escapar(r.nick_oxide || r.nome)}">
+          <button type="button" class="btn btn-mini btn-primario" data-carteirinha="${r.id}">🪪 Baixar carteirinha</button> <button type="button" class="btn btn-mini btn-secundario" data-compartilhar-carteirinha="${r.id}">📤 Compartilhar</button>
+          <select class="seletor-cargo" data-status-registro="${r.id}" aria-label="Status de ${escapar(r.nick_oxide || r.nome)}">
             ${["em_teste","aguardando","aprovado","reprovado","ativo","saiu"].map(s => `<option value="${s}"${r.status === s ? " selected" : ""}>${rotuloStatusRegistro(s)}</option>`).join("")}
           </select>
           <button type="button" class="btn btn-mini btn-secundario" data-editar-registro="${r.id}">Editar</button>
-          <button type="button" class="btn btn-mini btn-remover" data-excluir-registro="${r.id}">Excluir</button>` : ""}
+          <button type="button" class="btn btn-mini btn-remover" data-excluir-registro="${r.id}">Excluir</button>
         </div>
       </details>
     </li>`).join("")}</ul>` : `<p class="vazio">Nenhuma ficha neste filtro. Limpa a busca ou troca o filtro.</p>`;
+}
+
+function renderizarRegistro(admin) {
+  renderizarMinhaFicha(admin);
+  renderizarGerenciarFichas(admin);
+}
+
+function abrirFormularioRegistro() {
+  const detalhes = el("registro-form-details");
+  if (detalhes) detalhes.open = true;
+}
+function erroRegistro(mensagem) {
+  el("erro-registro").textContent = mensagem;
+  abrirFormularioRegistro();
 }
 function proximoNumeroLivreAnterior() {
   const usados = new Set(estado.registros.map(r => r.numero));
@@ -2809,9 +2922,11 @@ function limparFormularioRegistro() {
   el("registro-status").value = "em_teste";
   el("registro-observacao").value = "";
   el("registro-form-titulo").textContent = "Adicionar ficha";
+  el("registro-form-resumo").textContent = "+ Nova ficha";
   el("btn-salvar-registro").textContent = "Adicionar ficha";
   el("btn-cancelar-registro").classList.add("oculto");
   el("erro-registro").textContent = "";
+  atualizarBaseFormularios();
 }
 function preencherFormularioRegistro(registro) {
   el("registro-id").value = registro.id;
@@ -2825,21 +2940,28 @@ function preencherFormularioRegistro(registro) {
   el("registro-status").value = registro.status || "saiu";
   el("registro-observacao").value = registro.observacao || "";
   el("registro-form-titulo").textContent = `Editar ${registro.codigo}`;
+  el("registro-form-resumo").textContent = `✏️ Editar ${registro.codigo}`;
   el("btn-salvar-registro").textContent = "Salvar ficha";
   el("btn-cancelar-registro").classList.remove("oculto");
   el("erro-registro").textContent = "";
   el("ok-registro").textContent = "";
-  mostrarPainel("painel-registro");
-  el("registro-admin")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  mostrarPainel("painel-gerenciar-fichas");
+  abrirFormularioRegistro();
+  el("registro-form-details")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  el("registro-nome")?.focus({ preventScroll: true });
 }
-el("registro-filtro")?.addEventListener("change", () => renderizarRegistro(estado.perfil?.role === "admin"));
+el("registro-filtro")?.addEventListener("change", () => renderizarGerenciarFichas(estado.perfil?.role === "admin"));
 el("btn-limpar-busca")?.addEventListener("click", () => {
   el("registro-busca").value = "";
   el("registro-filtro").value = "todos";
-  renderizarRegistro(estado.perfil?.role === "admin");
+  renderizarGerenciarFichas(estado.perfil?.role === "admin");
 });
-el("registro-busca")?.addEventListener("input", () => renderizarRegistro(estado.perfil?.role === "admin"));
-el("btn-cancelar-registro")?.addEventListener("click", limparFormularioRegistro);
+el("registro-busca")?.addEventListener("input", () => renderizarGerenciarFichas(estado.perfil?.role === "admin"));
+el("btn-cancelar-registro")?.addEventListener("click", () => {
+  limparFormularioRegistro();
+  const detalhes = el("registro-form-details");
+  if (detalhes) detalhes.open = false;
+});
 el("form-registro")?.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!sb) return;
@@ -2851,11 +2973,11 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
   const observacao = el("registro-observacao").value.trim();
   const idadeTexto = el("registro-idade").value.trim();
   const idade = idadeTexto ? Number.parseInt(idadeTexto, 10) : null;
-  if (!nome) { el("erro-registro").textContent = "Digita o nome da ficha."; return; }
-  if (idadeTexto && (!Number.isInteger(idade) || idade < 5 || idade > 120)) { el("erro-registro").textContent = "Idade inválida — corrige ou deixa em branco."; return; }
+  if (!nome) { erroRegistro("Digita o nome da ficha."); return; }
+  if (idadeTexto && (!Number.isInteger(idade) || idade < 5 || idade > 120)) { erroRegistro("Idade inválida — corrige ou deixa em branco."); return; }
   let numero = Number.parseInt(el("registro-numero").value, 10);
   if (!Number.isFinite(numero) || numero <= 0) {
-    if (id) { el("erro-registro").textContent = "Informa o número da ficha."; return; }
+    if (id) { erroRegistro("Informa o número da ficha."); return; }
     numero = status === "saiu"
       ? proximoNumeroLivreAnterior()
       : Math.max(36, ...estado.registros.map(r => r.numero)) + 1;
@@ -2863,7 +2985,7 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
   const idOxideInformado = normalizarNick(el("registro-id-oxide").value);
   if (idOxideInformado) {
     const duplicado = estado.registros.find(r => String(r.id) !== id && normalizarNick(r.id_oxide) === idOxideInformado);
-    if (duplicado) { el("erro-registro").textContent = `Já existe a ficha ${duplicado.codigo} com o ID no Oxide ${duplicado.id_oxide}. Edite aquela ficha em vez de criar outra.`; return; }
+    if (duplicado) { erroRegistro(`Já existe a ficha ${duplicado.codigo} com o ID no Oxide ${duplicado.id_oxide}. Edite aquela ficha em vez de criar outra.`); return; }
   }
   const dados = {
     numero,
@@ -2895,13 +3017,13 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
         if (livre === 33 && porNumero.has(33)) { livre = null; break; }
       }
       if (!livre) {
-        el("erro-registro").textContent = `O número D-${String(numero).padStart(3, "0")} já está ocupado e não há lugar livre antes do D-033 para empurrar a ordem. Edite a ficha existente ou exclua uma ficha anterior.`;
+        erroRegistro(`O número D-${String(numero).padStart(3, "0")} já está ocupado e não há lugar livre antes do D-033 para empurrar a ordem. Edite a ficha existente ou exclua uma ficha anterior.`);
         return;
       }
       if (placeholderParaRemover) {
         try {
           await executar(sb.from("registros_membros").delete().eq("id", placeholderParaRemover.id).select(), "Abrir lugar na ordem");
-        } catch (e) { el("erro-registro").textContent = erroAmigavel(e, "Abrir lugar na ordem"); return; }
+        } catch (e) { erroRegistro(erroAmigavel(e, "Abrir lugar na ordem")); return; }
       }
       for (let n = livre - 1; n >= numero; n--) {
         const mover = porNumero.get(n);
@@ -2918,7 +3040,7 @@ el("form-registro")?.addEventListener("submit", async (ev) => {
     try { await executar(sb.from("registros_membros").update(dados).eq("id", id).select(), "Salvar ficha"); } catch (e) { error = e; }
   }
   if (error) {
-    el("erro-registro").textContent = (error.message || "").includes("duplicate") || (error.message || "").includes("unique") ? "Esse número já está ocupado. Escolhe outro número." : erroAmigavel(error, "Salvar ficha");
+    erroRegistro((error.message || "").includes("duplicate") || (error.message || "").includes("unique") ? "Esse número já está ocupado. Escolhe outro número." : erroAmigavel(error, "Salvar ficha"));
     console.error(error);
     return;
   }
@@ -2991,6 +3113,7 @@ function limparFormPatente() {
   el("patente-form-titulo").textContent = "Nova patente";
   el("btn-salvar-patente").textContent = "Criar patente";
   el("btn-cancelar-patente")?.classList.add("oculto");
+  atualizarBaseFormularios();
 }
 el("btn-cancelar-patente")?.addEventListener("click", limparFormPatente);
 
@@ -3108,12 +3231,28 @@ function semanaComDeslocamento(desloc) {
 
 function montarSeletorSemanas() {
   const seletor = el("semana-anterior-select");
+  if (!seletor) return;
   const atual = estado.semanaAnterior?.offset ?? 1;
   seletor.innerHTML = Array.from({ length: 8 }, (_, i) => i + 1).map(desloc => {
     const s = semanaComDeslocamento(desloc);
     return `<option value="${desloc}"${desloc === atual ? " selected" : ""}>${desloc === 1 ? "Semana passada" : `${desloc} semanas atrás`} (${s.texto})</option>`;
   }).join("");
 }
+
+// Lazy: semanas anteriores só carregam/renderizam ao expandir a seção no Hoje.
+async function garantirSemanasPassadas() {
+  if (estado.semanaAnterior || estado.semanasCarregando) return;
+  estado.semanasCarregando = true;
+  try {
+    montarSeletorSemanas();
+    await carregarSemanaAnterior(1, estado.perfil?.role === "admin" || temPermissao("relatorios_ver"));
+  } finally {
+    estado.semanasCarregando = false;
+  }
+}
+el("semanas-passadas")?.addEventListener("toggle", (ev) => {
+  if (ev.target.open) garantirSemanasPassadas();
+});
 
 async function carregarSemanaAnterior(desloc, admin) {
   const caixa = el("semana-anterior-conteudo");
@@ -3191,7 +3330,7 @@ function renderizarSemanaAnterior(admin) {
   const nomePorId = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
 
   caixa.innerHTML = `
-    <h3 class="subtitulo-secao">Resumo do clã (${dados.texto})</h3>
+    <h3 class="subtitulo-secao">Números daquela semana (${dados.texto})</h3>
     <div class="resumo-numeros">
       ${RECURSOS.map(r => `
         <div class="resumo-numero">
@@ -3262,7 +3401,7 @@ function atualizarConfirmacaoEntrega() {
   const faltaDepois = RECURSOS.map(r => estado.metas
     ? `${r.emoji} ${Math.max((estado.metas[r.chave] || 0) - aprovado[r.chave] - pendente[r.chave] - v[r.chave], 0)}`
     : "").filter(Boolean).join(" · ");
-  caixa.textContent = `Registrar ⛽ ${v.gasolina} · 🧪 ${v.sulfur} · 🪵 ${v.madeira} para ${lider || "— escolha o Comando —"}${estado.metas ? ` — com a aprovação, ${dia === hojeISO() ? "faltam hoje" : "faltaram naquele dia"} ${faltaDepois}` : ""}`;
+  caixa.textContent = `Registrar ⛽ ${v.gasolina} · 🧪 ${v.sulfur} · 🪵 ${v.madeira} para ${lider || "— escolha quem recebeu —"}${estado.metas ? ` — com a aprovação, ${dia === hojeISO() ? "faltam hoje" : "faltaram naquele dia"} ${faltaDepois}` : ""}`;
 }
 function erroEntrega(mensagem, campoId) {
   const erro = el("erro-entrega");
@@ -3307,8 +3446,8 @@ el("form-entrega").addEventListener("submit", async (ev) => {
   }
   if (!lider) {
     erroEntrega(estado.lideres.length
-      ? "Escolhe pra qual Comando você entregou."
-      : "Nenhum Comando cadastrado no site ainda. Avisa no grupo do clã.", "ent-lider");
+      ? "Escolhe quem recebeu sua entrega."
+      : "Nenhum oficial cadastrado em Quem recebe ainda. Avisa no grupo do clã.", "ent-lider");
     return;
   }
   const btn = ev.target.querySelector("button[type=submit]");
@@ -3384,22 +3523,30 @@ function sairModoEdicao() {
 }
 
 // Contrato de edição: só estas telas lançam edição, e a volta é validada.
-const ORIGENS_EDICAO = new Set(["painel-historico", "painel-historico-geral", "painel-aprovar-entregas"]);
+// Todas as entregas mora dentro de Entregas pendentes (filtro "todas"):
+// editar de lá volta pra lá, com o filtro restaurado.
+const ORIGENS_EDICAO = new Set(["painel-historico", "painel-aprovar-entregas"]);
 function origemEdicaoValida(origem) {
   const admin = estado.perfil?.role === "admin";
   if (ORIGENS_EDICAO.has(origem)) {
     const item = NAVEGACAO.find(n => n.id === origem);
     if (item && itemVisivel(item, admin)) return origem;
   }
-  return admin ? "painel-historico-geral" : "painel-historico";
+  return temPermissao("farm_aprovar_entregas") ? "painel-aprovar-entregas" : "painel-historico";
 }
 function voltarDaEdicao() {
-  mostrarPainel(origemEdicaoValida(estado.origemEdicao));
+  const origem = origemEdicaoValida(estado.origemEdicao);
+  mostrarPainel(origem);
+  if (origem === "painel-aprovar-entregas") {
+    estado.filtroEntregasGestao = estado.origemFiltroEntregas === "todas" ? "todas" : "pendentes";
+    renderizarEntregasGestao();
+  }
 }
 
 function entrarModoEdicao(entrega, origem) {
   estado.editandoId = entrega.id;
   estado.origemEdicao = origemEdicaoValida(origem);
+  estado.origemFiltroEntregas = estado.origemEdicao === "painel-aprovar-entregas" ? estado.filtroEntregasGestao : "pendentes";
   el("ent-gasolina").value = entrega.gasolina || "";
   el("ent-sulfur").value = entrega.sulfur || "";
   el("ent-madeira").value = entrega.madeira || "";
@@ -3435,6 +3582,7 @@ el("btn-cancelar-edicao").addEventListener("click", () => {
   el("ent-madeira").value = "";
   el("ent-observacao").value = "";
   el("erro-entrega").textContent = "";
+  atualizarBaseFormularios();
   atualizarConfirmacaoEntrega();
   voltarDaEdicao();
 });
@@ -3451,14 +3599,14 @@ el("form-lider").addEventListener("submit", async (ev) => {
     await executar(sb.from("lideres").insert({ nome, cargo }).select(), "Adicionar oficial");
   } catch (error) {
     el("erro-lider").textContent = (error.message || "").includes("duplicate")
-      ? "Esse oficial já está cadastrado no Comando."
+      ? "Esse oficial já está cadastrado em Quem recebe."
       : erroAmigavel(error, "Adicionar oficial");
     console.error(error);
     return;
   }
   el("novo-lider").value = "";
   await carregarTudo();
-  el("ok-lider").textContent = `${nome} adicionado ao Comando! ✅`;
+  el("ok-lider").textContent = `${nome} adicionado a Quem recebe! ✅`;
 });
 
 el("form-codigo-entrada").addEventListener("submit", async (ev) => {
@@ -3503,7 +3651,7 @@ function renderizarDiasSemFarm() {
             <button type="button" class="btn btn-mini btn-remover" data-excluir-dia-sem-farm="${d.data}">Remover</button>
           </div>
         </li>`).join("")}</ul>`
-    : `<p class="vazio">Nenhum dia sem farm marcado.</p>`;
+    : `<p class="vazio">Nenhum dia de evento marcado.</p>`;
 }
 
 el("form-dia-sem-farm").addEventListener("submit", async (ev) => {
@@ -3518,13 +3666,13 @@ el("form-dia-sem-farm").addEventListener("submit", async (ev) => {
   btn.disabled = true;
   let error = null;
   try {
-    await executar(sb.from("dias_sem_farm").insert({ data, motivo }).select(), "Marcar dia sem farm");
+    await executar(sb.from("dias_sem_farm").insert({ data, motivo }).select(), "Marcar dia de evento");
   } catch (e) { error = e; }
   btn.disabled = false;
   if (error) {
     el("erro-dia-sem-farm").textContent = error.code === "23505"
-      ? "Esse dia já está marcado como dia sem farm."
-      : erroAmigavel(error, "Marcar dia sem farm");
+      ? "Esse dia já está marcado como dia de evento."
+      : erroAmigavel(error, "Marcar dia de evento");
     console.error(error);
     return;
   }
@@ -3566,9 +3714,9 @@ el("form-metas").addEventListener("submit", async (ev) => {
       gasolina: numeroInteiro(el("meta-gasolina").value),
       sulfur: numeroInteiro(el("meta-sulfur").value),
       madeira: numeroInteiro(el("meta-madeira").value)
-    }, { onConflict: "week_start" }).select(), "Salvar metas");
+    }, { onConflict: "week_start" }).select(), "Salvar meta do dia");
   } catch (error) {
-    el("erro-metas").textContent = erroAmigavel(error, "Salvar metas");
+    el("erro-metas").textContent = erroAmigavel(error, "Salvar meta do dia");
     console.error(error);
     return;
   }
@@ -3725,6 +3873,22 @@ document.addEventListener("click", async (ev) => {
     mostrarAviso("📋 Pedido copiado! Cola no grupo do clã.", "painel-registro");
     return;
   }
+  if (alvo.dataset.abrirSemanas) {
+    mostrarPainel("painel-ranking");
+    fecharMenu();
+    const detalhes = el("semanas-passadas");
+    if (detalhes) {
+      detalhes.open = true;
+      detalhes.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    await garantirSemanasPassadas();
+    return;
+  }
+  if (alvo.dataset.filtroEntregas) {
+    estado.filtroEntregasGestao = alvo.dataset.filtroEntregas === "todas" ? "todas" : "pendentes";
+    renderizarEntregasGestao();
+    return;
+  }
   if (alvo.dataset.irPainel) {
     mostrarPainel(alvo.dataset.irPainel);
     fecharMenu();
@@ -3789,7 +3953,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     mostrarPainel("painel-metas");
     fecharMenu();
     window.scrollTo(0, 0);
-    mostrarAviso("🎯 Valores sugeridos preenchidos em Metas. Confere e salva — a meta só muda com o seu salvar.", "painel-metas");
+    mostrarAviso("🎯 Valores sugeridos preenchidos na Meta do dia. Confere e salva — a meta só muda com o seu salvar.", "painel-metas");
     return;
   }
   if (alvo.dataset.copiarLembreteId) {
@@ -3822,7 +3986,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
       await executar(sb.from("registros_membros").update({ id_oxide: perfil.id_oxide }).eq("id", ficha.id).select(), "Vincular ID");
     } catch (erro) { avisarErro(erro, "Vincular ID"); alvo.disabled = false; return; }
     await carregarTudo();
-    mostrarAviso(`🪪 ID vinculado à ficha ${ficha.codigo} ✓`, "painel-registro");
+    mostrarAviso(`🪪 ID vinculado à ficha ${ficha.codigo} ✓`, "painel-gerenciar-fichas");
     return;
   }
   if (alvo.dataset.carteirinha) {
@@ -3927,7 +4091,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   }
 
   if (alvo.dataset.editarEntrega) {
-    const todas = estado.perfil?.role === "admin" ? estado.todasEntregas : estado.minhasEntregas;
+    const todas = [...(estado.minhasEntregas || []), ...(estado.todasEntregas || []), ...(estado.pendentesAntigas || [])];
     const entrega = todas.find(e => String(e.id) === alvo.dataset.editarEntrega);
     if (!entrega) return;
     if (statusEntrega(entrega) === "aprovada" && alvo.dataset.confirmarEdicao !== "1") {
@@ -3943,7 +4107,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
       }, 5000);
       return;
     }
-    const origem = alvo.closest("#painel-historico-geral") ? "painel-historico-geral" : "painel-historico";
+    const origem = alvo.closest("#painel-aprovar-entregas") ? "painel-aprovar-entregas" : "painel-historico";
     entrarModoEdicao(entrega, origem);
     return;
   }
@@ -3980,11 +4144,11 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
 
   if (alvo.dataset.excluirDiaSemFarm) {
     const dia = (estado.diasSemFarm || []).find(d => d.data === alvo.dataset.excluirDiaSemFarm);
-    if (!confirm(`Remover o dia sem farm ${formatarDataCurta(alvo.dataset.excluirDiaSemFarm)}${dia?.motivo ? ` (${dia.motivo})` : ""}? A meta diária volta a valer nesse dia.`)) return;
+    if (!confirm(`Remover o dia de evento ${formatarDataCurta(alvo.dataset.excluirDiaSemFarm)}${dia?.motivo ? ` (${dia.motivo})` : ""}? A meta diária volta a valer nesse dia.`)) return;
     alvo.disabled = true;
     try {
-      await executar(sb.from("dias_sem_farm").delete().eq("data", alvo.dataset.excluirDiaSemFarm).select(), "Remover dia sem farm");
-    } catch (erro) { avisarErro(erro, "Remover dia sem farm"); alvo.disabled = false; return; }
+      await executar(sb.from("dias_sem_farm").delete().eq("data", alvo.dataset.excluirDiaSemFarm).select(), "Remover dia de evento");
+    } catch (erro) { avisarErro(erro, "Remover dia de evento"); alvo.disabled = false; return; }
     await carregarTudo();
     return;
   }
@@ -4088,7 +4252,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   }
   if (alvo.dataset.excluirLider) {
     const oficial = estado.lideres.find(l => String(l.id) === alvo.dataset.excluirLider);
-    if (!confirm(`Remover ${oficial?.nome || "este oficial"} do Comando? As entregas já registradas pra ele continuam no histórico.`)) return;
+    if (!confirm(`Remover ${oficial?.nome || "este oficial"} de Quem recebe? As entregas já registradas pra ele continuam no histórico.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("lideres").delete().eq("id", alvo.dataset.excluirLider).select(), "Remover oficial");
@@ -4144,12 +4308,12 @@ el("btn-copiar-resumo").addEventListener("click", async () => {
   const porLiderDiscord = new Map();
   for (const e of entregasDoDia(estado.todasEntregas, hojeISO())) {
     if (statusEntrega(e) !== "aprovada") continue;
-    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem Comando informado";
+    const nome = e.lider ? (e.cargo ? `${e.lider} (${e.cargo})` : e.lider) : "Sem oficial informado";
     if (!porLiderDiscord.has(nome)) porLiderDiscord.set(nome, []);
     porLiderDiscord.get(nome).push(e);
   }
   if (porLiderDiscord.size) {
-    texto += `👑 Recebido pelo Comando hoje:\n`;
+    texto += `👑 Recebido pelos oficiais hoje:\n`;
     for (const [nome, lista] of porLiderDiscord) {
       const t = somarEntregas(lista);
       texto += `• ${nome}: ⛽ ${t.gasolina} · 🧪 ${t.sulfur} · 🪵 ${t.madeira}\n`;
@@ -4300,28 +4464,95 @@ function eventoAoVivo(tabela, payload) {
   timerAoVivo = setTimeout(() => atualizarAoVivo(tabela), 700);
 }
 
-function capturarInputs() {
+// ---------- Q4: guardas do realtime ----------
+// 1) Realtime não remonta painel com formulário sujo ou edição em andamento.
+// 2) Realtime não rouba scroll nem foco (preserva painel ativo, rolagem,
+//    foco/seleção e o estado aberto/fechado dos <details>).
+// 3) Realtime atualiza badges e rótulos com contagem sem trocar o painel ativo.
+function kebabDataset(chave) { return chave.replace(/[A-Z]/g, m => "-" + m.toLowerCase()); }
+function seletorControle(campo) {
+  if (!campo) return "";
+  if (campo.id) return `#${CSS.escape(campo.id)}`;
+  const entradas = Object.entries(campo.dataset || {});
+  if (!entradas.length) return "";
+  return entradas.map(([k, v]) => `[data-${kebabDataset(k)}="${CSS.escape(v)}"]`).join("");
+}
+function valorControle(campo) {
+  return campo.type === "checkbox" || campo.type === "radio" ? (campo.checked ? "1" : "0") : campo.value;
+}
+function definirValorControle(campo, valor) {
+  if (campo.type === "checkbox" || campo.type === "radio") { campo.checked = valor === "1"; return; }
+  if (campo.tagName === "SELECT" && ![...campo.options].some(o => o.value === valor)) return;
+  if (campo.value !== valor) campo.value = valor;
+}
+function controlesDoApp() {
+  return [...document.querySelectorAll("#tela-app input, #tela-app select, #tela-app textarea")];
+}
+// Controles cujo valor não pode se perder numa remontagem: campos de
+// formulário + escolhas que antecedem uma ação (patente da aprovação,
+// status da ficha) + o ID no Oxide da Minha ficha.
+function controlesGuardados() {
+  return [...document.querySelectorAll("#tela-app form input, #tela-app form select, #tela-app form textarea, #tela-app [data-patente-aprovacao], #tela-app [data-patente-seguidor], #tela-app [data-status-registro], #tela-app #meu-id-oxide")];
+}
+function atualizarBaseFormularios() {
+  const base = {};
+  for (const c of controlesGuardados()) {
+    const s = seletorControle(c);
+    if (s) base[s] = valorControle(c);
+  }
+  estado.baseFormularios = base;
+}
+function formularioSujo() {
+  const base = estado.baseFormularios || {};
+  for (const c of controlesGuardados()) {
+    const s = seletorControle(c);
+    if (s && s in base && base[s] !== valorControle(c)) return true;
+  }
+  return false;
+}
+function edicaoEmAndamento() {
+  return Boolean(estado.editandoId) || Boolean(el("registro-id")?.value) || Boolean(el("patente-editando-id")?.value);
+}
+function chaveDetalhes(d) { return d.id || d.dataset.chaveDetalhes || ""; }
+function capturarEstadoTela() {
   const valores = {};
-  document.querySelectorAll("#tela-app input[id], #tela-app select[id], #tela-app textarea[id]").forEach(campo => {
-    valores[campo.id] = campo.value;
+  for (const c of controlesDoApp()) {
+    const s = seletorControle(c);
+    if (s) valores[s] = valorControle(c);
+  }
+  const ativo = document.activeElement;
+  const dentroApp = Boolean(ativo && ativo.closest && ativo.closest("#tela-app"));
+  const detalhes = {};
+  document.querySelectorAll("#tela-app details").forEach(d => {
+    const k = chaveDetalhes(d);
+    if (k) detalhes[k] = d.open;
   });
-  const focado = document.activeElement;
   return {
     valores,
-    focoId: focado && focado.id ? focado.id : "",
-    selecao: focado && typeof focado.selectionStart === "number" ? [focado.selectionStart, focado.selectionEnd] : null
+    focoSeletor: dentroApp ? seletorControle(ativo) : "",
+    selecao: dentroApp && typeof ativo.selectionStart === "number" ? [ativo.selectionStart, ativo.selectionEnd] : null,
+    detalhes,
+    rolagem: window.scrollY,
+    painel: document.querySelector(".painel:not(.oculto)")?.id || ""
   };
 }
-function restaurarInputs(snap) {
+function restaurarEstadoTela(snap) {
   if (!snap) return;
-  for (const [id, valor] of Object.entries(snap.valores)) {
-    const campo = el(id);
-    if (!campo) continue;
-    if (campo.tagName === "SELECT" && ![...campo.options].some(o => o.value === valor)) continue;
-    if (campo.value !== valor) campo.value = valor;
+  const base = estado.baseFormularios || {};
+  for (const [seletor, valor] of Object.entries(snap.valores)) {
+    // Campo guardado intocado fica com o valor recém-renderizado (ex.: meta
+    // salva por outro oficial); campo tocado volta pro que a pessoa digitou.
+    if (seletor in base && base[seletor] === valor) continue;
+    const campo = document.querySelector(seletor);
+    if (campo) definirValorControle(campo, valor);
   }
-  if (snap.focoId) {
-    const campo = el(snap.focoId);
+  document.querySelectorAll("#tela-app details").forEach(d => {
+    const k = chaveDetalhes(d);
+    if (k && k in snap.detalhes) d.open = snap.detalhes[k];
+  });
+  if (snap.focoSeletor) {
+    const candidatos = [...document.querySelectorAll(snap.focoSeletor)];
+    const campo = candidatos.find(c => c.closest(".painel")?.id === snap.painel) || candidatos[0];
     if (campo && document.activeElement !== campo) {
       campo.focus({ preventScroll: true });
       if (snap.selecao && typeof campo.setSelectionRange === "function") {
@@ -4329,11 +4560,16 @@ function restaurarInputs(snap) {
       }
     }
   }
+  const painelAtual = document.querySelector(".painel:not(.oculto)")?.id || "";
+  if (snap.painel && painelAtual === snap.painel && !estado.filaAncorou) window.scrollTo(0, snap.rolagem);
+  estado.filaAncorou = false;
 }
 function renderizarComPreservacao(admin) {
-  const snap = capturarInputs();
+  const snap = capturarEstadoTela();
   renderizarTudo(admin);
-  restaurarInputs(snap);
+  restaurarEstadoTela(snap);
+  atualizarBaseFormularios();
+  estado.renderPendente = false;
 }
 function assinaturaAtual() {
   const texto = JSON.stringify([
@@ -4347,19 +4583,19 @@ function assinaturaAtual() {
   return `${texto.length}:${hash}`;
 }
 function interagindo() {
+  if (edicaoEmAndamento() || formularioSujo()) return true;
   const ativo = document.activeElement;
-  if (estado.editandoId) return true;
   return Boolean(ativo && ["INPUT", "SELECT", "TEXTAREA"].includes(ativo.tagName) && ativo.closest("#tela-app"));
 }
-document.addEventListener("focusout", () => {
-  if (!estado.renderPendente) return;
-  setTimeout(() => {
-    if (!interagindo()) {
-      estado.renderPendente = false;
-      atualizarAoVivo();
-    }
-  }, 60);
-});
+function tentarRenderPendente() {
+  if (!estado.renderPendente || interagindo()) return;
+  estado.renderPendente = false;
+  atualizarAoVivo();
+}
+document.addEventListener("focusout", () => { setTimeout(tentarRenderPendente, 60); });
+document.addEventListener("input", () => { setTimeout(tentarRenderPendente, 60); });
+document.addEventListener("change", () => { setTimeout(tentarRenderPendente, 60); });
+document.addEventListener("click", () => { setTimeout(tentarRenderPendente, 120); });
 
 async function atualizarAoVivo(tabela = "tudo") {
   if (!sb || !estado.usuario) return;
@@ -4442,11 +4678,12 @@ function finalizarAtualizacaoAoVivo(admin) {
   estado.assinaturaDados = assinatura;
   if (mudou) {
     if (interagindo()) {
+      // Q4 guarda 1: com formulário sujo/edição em andamento, a remontagem
+      // espera — badges e rótulos atualizam já, sem trocar o painel ativo.
       estado.renderPendente = true;
     } else {
-      const rolagem = window.scrollY;
+      // Q4 guarda 2: renderiza preservando painel ativo, scroll, foco e details.
       renderizarComPreservacao(admin);
-      window.scrollTo(0, rolagem);
     }
   }
   atualizarBadge(admin);

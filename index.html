@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="DEAD FARM">
-<link rel="stylesheet" href="styles.css?v=58">
+<link rel="stylesheet" href="styles.css?v=59">
 </head>
 <body class="login-ativo">
 
@@ -202,9 +202,9 @@
               <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
             </div>
           </div>
-          <label for="ent-lider">Entregue para qual Comando?</label>
+          <label for="ent-lider">Entregue para quem?</label>
           <select id="ent-lider" required>
-            <option value="">Escolhe o Comando…</option>
+            <option value="">Escolhe quem recebeu…</option>
           </select>
           <label for="ent-observacao">Observação (opcional)</label>
           <input id="ent-observacao" type="text" placeholder="Ex.: entreguei no baú da base, faltam 20…" maxlength="160">
@@ -249,85 +249,104 @@
         <p class="dica">A meta zera à meia-noite. Só conta entrega aprovada pelo Comando; os dias fechados mostram a constância na semana.</p>
         <div id="ranking-semana"></div>
       </div>
-    </div>
-
-    <!-- Semanas anteriores -->
-    <div id="painel-semanas" class="painel oculto">
-      <div class="cartao">
-        <h2>Semanas anteriores</h2>
+      <details class="cartao cartao-discreto" id="semanas-passadas">
+        <summary><h2>Semanas anteriores</h2></summary>
         <label for="semana-anterior-select">Semana</label>
         <select id="semana-anterior-select"></select>
         <div id="semana-anterior-conteudo"></div>
-      </div>
+      </details>
     </div>
 
-    <!-- Registro oficial: patentes, códigos D-001 e histórico ordenado -->
+    <!-- Minha ficha: carteirinha do membro + fichas públicas do clã -->
     <div id="painel-registro" class="painel oculto">
+      <div class="cartao cartao-destaque">
+        <h2>Minha ficha</h2>
+        <div id="minha-ficha-hero"></div>
+        <div id="minha-ficha-atalhos"></div>
+      </div>
+      <details class="cartao cartao-discreto" id="fichas-do-cla">
+        <summary><h2>Fichas do clã</h2></summary>
+        <p class="dica">Carteirinhas públicas: código, nick, patente e status.</p>
+        <div id="lista-fichas-publicas"></div>
+      </details>
+    </div>
+
+    <!-- Gerenciar fichas: registro completo (só membros_gerenciar) -->
+    <div id="painel-gerenciar-fichas" class="painel oculto">
       <div class="cartao">
-        <h2>Fichas da DEAD</h2>
-        <div id="minhas-permissoes"></div>
+        <h2>Gerenciar fichas</h2>
         <div id="registro-resumo"></div>
-        <label for="registro-busca">Buscar ficha (nick, nome, ID ou código)</label>
-        <input id="registro-busca" type="search" placeholder="Ex.: SK.SNIPER, D-035, 999000111…" autocomplete="off">
-        <p class="registro-contador"><span id="registro-contador"></span> <button type="button" class="btn btn-mini btn-secundario" id="btn-limpar-busca">Limpar busca</button></p>
-        <label for="registro-filtro">Mostrar</label>
-        <select id="registro-filtro">
-          <option value="todos">Todos os registros</option>
-          <option value="em_teste">🟨 Em teste</option>
-          <option value="aguardando">⏳ Aguardando aprovação</option>
-          <option value="aprovado">🟩 Aprovados e registrados</option>
-          <option value="reprovado">🟥 Reprovados</option>
-          <option value="ativo">Membros ativos</option>
-          <option value="saiu">Saíram do clã</option>
-          <option value="identificar">A identificar</option>
-          <option value="incompletas">⚠️ Fichas incompletas</option>
-        </select>
+        <div class="registro-toolbar">
+          <label for="registro-busca">Buscar ficha (nick, nome, ID ou código)</label>
+          <input id="registro-busca" type="search" placeholder="Ex.: SK.SNIPER, D-035, 999000111…" autocomplete="off">
+          <div class="registro-toolbar-linha">
+            <div>
+              <label for="registro-filtro">Mostrar</label>
+              <select id="registro-filtro">
+                <option value="todos">Todos os registros</option>
+                <option value="em_teste">🟨 Em teste</option>
+                <option value="aguardando">⏳ Aguardando aprovação</option>
+                <option value="aprovado">🟩 Aprovados e registrados</option>
+                <option value="reprovado">🟥 Reprovados</option>
+                <option value="ativo">Membros ativos</option>
+                <option value="saiu">Saíram do clã</option>
+                <option value="identificar">A identificar</option>
+                <option value="incompletas">⚠️ Fichas incompletas</option>
+              </select>
+            </div>
+            <p class="registro-contador"><span id="registro-contador"></span> <button type="button" class="btn btn-mini btn-secundario" id="btn-limpar-busca">Limpar busca</button></p>
+          </div>
+          <div id="gerenciar-atalhos"></div>
+        </div>
         <div id="lista-registros"></div>
       </div>
 
-      <div class="cartao cartao-discreto oculto" id="registro-admin">
-        <h2 id="registro-form-titulo">Adicionar ficha</h2>
-        <p class="dica">Sem número, a ficha entra no próximo lugar livre antes do D-033. Número de lugar “A identificar” ocupa esse lugar. Número já ocupado empurra as fichas seguintes — o D-033 nunca muda.</p>
-        <form id="form-registro" novalidate>
-          <input id="registro-id" type="hidden">
-          <p class="ficha-titulo">📋 DADOS DO CANDIDATO</p>
-          <div class="registro-form-grid">
-            <div>
-              <label for="registro-numero">Registro (ex.: 35 vira D-035)</label>
-              <input id="registro-numero" type="number" inputmode="numeric" min="1" step="1" placeholder="Automático">
+      <details class="cartao cartao-discreto" id="registro-form-details">
+        <summary id="registro-form-resumo">+ Nova ficha</summary>
+        <div id="registro-admin">
+          <h2 id="registro-form-titulo">Adicionar ficha</h2>
+          <p class="dica">Sem número, a ficha entra no próximo lugar livre antes do D-033. Número de lugar “A identificar” ocupa esse lugar. Número já ocupado empurra as fichas seguintes — o D-033 nunca muda.</p>
+          <form id="form-registro" novalidate>
+            <input id="registro-id" type="hidden">
+            <p class="ficha-titulo">📋 DADOS DO CANDIDATO</p>
+            <div class="registro-form-grid">
+              <div>
+                <label for="registro-numero">Registro (ex.: 35 vira D-035)</label>
+                <input id="registro-numero" type="number" inputmode="numeric" min="1" step="1" placeholder="Automático">
+              </div>
+              <div>
+                <label for="registro-status">Status</label>
+                <select id="registro-status">
+                  <option value="em_teste">🟨 EM TESTE</option>
+                  <option value="aguardando">⏳ AGUARDANDO APROVAÇÃO</option>
+                  <option value="aprovado">🟩 APROVADO E REGISTRADO</option>
+                  <option value="reprovado">🟥 REPROVADO</option>
+                  <option value="ativo">✅ MEMBRO ATIVO</option>
+                  <option value="saiu">🚪 SAIU DO CLÃ</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label for="registro-status">Status</label>
-              <select id="registro-status">
-                <option value="em_teste">🟨 EM TESTE</option>
-                <option value="aguardando">⏳ AGUARDANDO APROVAÇÃO</option>
-                <option value="aprovado">🟩 APROVADO E REGISTRADO</option>
-                <option value="reprovado">🟥 REPROVADO</option>
-                <option value="ativo">✅ MEMBRO ATIVO</option>
-                <option value="saiu">🚪 SAIU DO CLÃ</option>
-              </select>
-            </div>
-          </div>
-          <label for="registro-nome">Nome</label>
-          <input id="registro-nome" type="text" placeholder="Nome do candidato/membro" maxlength="80" required>
-          <label for="registro-idade">Idade</label>
-          <input id="registro-idade" type="number" inputmode="numeric" min="5" max="120" step="1" placeholder="Ex.: 21">
-          <label for="registro-nick">Nick no Oxide</label>
-          <input id="registro-nick" type="text" placeholder="Ex.: SK.SNIPER" maxlength="60">
-          <label for="registro-id-oxide">ID no Oxide</label>
-          <input id="registro-id-oxide" type="text" placeholder="ID do jogador no Oxide" maxlength="40">
-          <label for="registro-nivel">Nível no Oxide</label>
-          <input id="registro-nivel" type="text" placeholder="Ex.: 85" maxlength="20">
-          <label for="registro-data">Data de registro</label>
-          <input id="registro-data" type="date">
-          <label for="registro-observacao">Observação</label>
-          <input id="registro-observacao" type="text" placeholder="Ex.: saiu em 2025, fundador, a confirmar…" maxlength="160">
-          <button class="btn btn-primario btn-grande" type="submit" id="btn-salvar-registro">Adicionar ficha</button>
-          <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-registro">Cancelar edição</button>
-          <p class="msg-erro" id="erro-registro" role="alert"></p>
-          <p class="msg-ok" id="ok-registro" role="status"></p>
-        </form>
-      </div>
+            <label for="registro-nome">Nome</label>
+            <input id="registro-nome" type="text" placeholder="Nome do candidato/membro" maxlength="80" required>
+            <label for="registro-idade">Idade</label>
+            <input id="registro-idade" type="number" inputmode="numeric" min="5" max="120" step="1" placeholder="Ex.: 21">
+            <label for="registro-nick">Nick no Oxide</label>
+            <input id="registro-nick" type="text" placeholder="Ex.: SK.SNIPER" maxlength="60">
+            <label for="registro-id-oxide">ID no Oxide</label>
+            <input id="registro-id-oxide" type="text" placeholder="ID do jogador no Oxide" maxlength="40">
+            <label for="registro-nivel">Nível no Oxide</label>
+            <input id="registro-nivel" type="text" placeholder="Ex.: 85" maxlength="20">
+            <label for="registro-data">Data de registro</label>
+            <input id="registro-data" type="date">
+            <label for="registro-observacao">Observação</label>
+            <input id="registro-observacao" type="text" placeholder="Ex.: saiu em 2025, fundador, a confirmar…" maxlength="160">
+            <button class="btn btn-primario btn-grande" type="submit" id="btn-salvar-registro">Adicionar ficha</button>
+            <button class="btn btn-secundario btn-grande oculto" type="button" id="btn-cancelar-registro">Cancelar edição</button>
+            <p class="msg-erro" id="erro-registro" role="alert"></p>
+            <p class="msg-ok" id="ok-registro" role="status"></p>
+          </form>
+        </div>
+      </details>
     </div>
 
     <!-- Admin: resumo -->
@@ -339,7 +358,7 @@
         <button id="btn-copiar-cobranca" class="btn btn-secundario btn-grande" type="button">📲 Copiar cobrança pro WhatsApp</button>
         <p class="msg-ok" id="ok-copiar" role="status"></p>
       </div>
-      <details class="cartao cartao-discreto">
+      <details class="cartao cartao-discreto" id="detalhes-membros-resumo">
         <summary><h2>Membros — detalhe</h2></summary>
         <div id="tabela-membros"></div>
       </details>
@@ -365,33 +384,33 @@
         <h2>Checklist da semana</h2>
         <div id="lideranca-checklist"></div>
       </div>
-      <details class="cartao cartao-discreto">
+      <details class="cartao cartao-discreto" id="detalhes-meta-sugerida">
         <summary><h2>Meta diária sugerida — próxima semana</h2></summary>
         <div id="lideranca-meta"></div>
       </details>
-      <details class="cartao cartao-discreto">
+      <details class="cartao cartao-discreto" id="detalhes-outras-sugestoes">
         <summary><h2>Outras sugestões</h2></summary>
         <div id="lideranca-sugestoes"></div>
       </details>
     </div>
 
-    <!-- Admin: aprovações -->
+    <!-- Gestão: membros e códigos -->
     <div id="painel-aprovacoes" class="painel oculto">
       <div class="cartao">
-        <h2>Cadastros aguardando aprovação</h2>
+        <h2>Cadastros aguardando aprovação <span class="contagem-secao" id="contagem-pendentes"></span></h2>
         <div id="lista-pendentes"></div>
       </div>
-      <div class="cartao">
-        <h2>Membros aprovados</h2>
+      <details class="cartao" id="detalhes-aprovados">
+        <summary><h2>Membros aprovados (<span id="contagem-aprovados">0</span>)</h2></summary>
         <div id="lista-aprovados"></div>
-      </div>
-      <div class="cartao cartao-discreto">
-        <h2>Seguidores</h2>
+      </details>
+      <details class="cartao cartao-discreto" id="detalhes-seguidores">
+        <summary><h2>Seguidores (<span id="contagem-seguidores">0</span>)</h2></summary>
         <p class="dica">Sem código, sem farm e sem número oficial. Pra virar membro: escolhe a patente e aprova abaixo.</p>
         <div id="lista-seguidores"></div>
-      </div>
-      <div class="cartao cartao-discreto" id="cartao-codigos-entrada">
-        <h2>Códigos de entrada</h2>
+      </details>
+      <details class="cartao cartao-discreto" id="cartao-codigos-entrada">
+        <summary><h2>Códigos de entrada (<span id="contagem-codigos">0</span>)</h2></summary>
         <p class="dica">Só membros do clã devem ter um código ativo. Quem cria conta com código válido entra como membro (aguardando sua aprovação); sem código, entra como seguidor.</p>
         <form id="form-codigo-entrada" novalidate>
           <label for="novo-codigo">Código — vazio gera um automático</label>
@@ -405,13 +424,13 @@
           <p class="msg-ok" id="ok-codigo-entrada" role="status"></p>
         </form>
         <div id="lista-codigos-entrada"></div>
-      </div>
+      </details>
     </div>
 
-    <!-- Admin: metas -->
+    <!-- Gestão: meta do dia -->
     <div id="painel-metas" class="painel oculto">
       <div class="cartao">
-        <h2>Meta diária (por membro, por dia)</h2>
+        <h2>Meta do dia (por membro)</h2>
         <p class="dica">Vale pra cada dia da semana: a meta zera à meia-noite e o que não entregar no dia, perdeu.</p>
         <form id="form-metas" novalidate>
           <div class="recursos-form">
@@ -437,14 +456,14 @@
       </div>
 
       <div class="cartao cartao-discreto">
-        <h2>Dias sem farm (eventos do clã)</h2>
+        <h2>Dias de evento</h2>
         <p class="dica">Marque os dias em que o clã estará em outro evento: nesses dias <strong>não há meta diária</strong>, o site avisa os membros e o dia não conta nos dias fechados.</p>
         <form id="form-dia-sem-farm" novalidate>
           <label for="dia-sem-farm-data">Dia do evento</label>
           <input id="dia-sem-farm-data" type="date" required>
           <label for="dia-sem-farm-motivo">Motivo (opcional)</label>
           <input id="dia-sem-farm-motivo" type="text" placeholder="Ex.: guerra de clãs, evento do Oxide…" maxlength="120">
-          <button class="btn btn-primario btn-grande" type="submit">Marcar dia sem farm</button>
+          <button class="btn btn-primario btn-grande" type="submit">Marcar dia de evento</button>
           <p class="msg-erro" id="erro-dia-sem-farm" role="alert"></p>
           <p class="msg-ok" id="ok-dia-sem-farm" role="status"></p>
         </form>
@@ -452,36 +471,46 @@
       </div>
     </div>
 
-    <!-- Admin: aprovar entregas -->
+    <!-- Gestão: entregas pendentes + todas as entregas -->
     <div id="painel-aprovar-entregas" class="painel oculto">
       <div class="cartao">
-        <h2>Fila de decisões</h2>
-        <p class="dica">Quem bloqueia o dia vem primeiro. Aprovar tem Desfazer por alguns segundos. Só aprovada conta pra meta do dia da entrega.</p>
-        <div id="lista-entregas-pendentes"></div>
-        <details class="aprovadas-hoje">
-          <summary id="aprovadas-hoje-resumo">Aprovadas de hoje (0)</summary>
-          <div id="aprovadas-hoje"></div>
-        </details>
+        <h2 id="entregas-gestao-titulo">Fila de decisões</h2>
+        <div class="filtro-entregas" id="filtro-entregas-gestao" role="group" aria-label="Filtrar entregas">
+          <button type="button" class="btn btn-mini btn-secundario" data-filtro-entregas="pendentes">Pendentes (<span id="contagem-filtro-pendentes">0</span>)</button>
+          <button type="button" class="btn btn-mini btn-secundario" data-filtro-entregas="todas">Todas as entregas (<span id="contagem-filtro-todas">0</span>)</button>
+        </div>
+        <div id="secao-fila-entregas">
+          <p class="dica">Quem bloqueia o dia vem primeiro. Aprovar tem Desfazer por alguns segundos. Só aprovada conta pra meta do dia da entrega.</p>
+          <div id="lista-entregas-pendentes"></div>
+          <details class="aprovadas-hoje" id="detalhes-aprovadas-hoje">
+            <summary id="aprovadas-hoje-resumo">Aprovadas de hoje (0)</summary>
+            <div id="aprovadas-hoje"></div>
+          </details>
+        </div>
+        <div id="secao-todas-entregas" class="oculto">
+          <p class="dica" id="dica-todas-entregas">Todas as entregas desta semana, com o status de cada uma.</p>
+          <div id="historico-geral"></div>
+        </div>
       </div>
     </div>
 
-    <!-- Admin: comando -->
+    <!-- Gestão: quem recebe as entregas -->
     <div id="painel-lideres" class="painel oculto">
       <div class="cartao">
-        <h2>Comando que recebe entregas</h2>
-        <p class="dica">Cadastre o nick e a patente de cada oficial. Ao registrar uma entrega, o membro escolhe pra qual Comando entregou.</p>
+        <h2>Quem recebe as entregas</h2>
+        <p class="dica">Cadastre o nick e a patente de cada oficial. Ao registrar uma entrega, o membro escolhe quem recebeu.</p>
         <form id="form-lider" novalidate>
           <label for="novo-lider">Nick do oficial</label>
           <input id="novo-lider" type="text" placeholder="Ex.: DEAD OFICIAL" maxlength="40" required>
           <label for="novo-lider-cargo">Patente</label>
           <select id="novo-lider-cargo"></select>
-          <button class="btn btn-primario btn-grande" type="submit">Adicionar ao Comando</button>
+          <button class="btn btn-primario btn-grande" type="submit">Adicionar oficial</button>
           <p class="msg-erro" id="erro-lider" role="alert"></p>
           <p class="msg-ok" id="ok-lider" role="status"></p>
         </form>
       </div>
       <div class="cartao cartao-discreto">
-        <h2>Comando cadastrado</h2>
+        <h2>Oficiais cadastrados</h2>
         <div id="lista-lideres"></div>
       </div>
     </div>
@@ -513,13 +542,6 @@
       </div>
     </div>
 
-    <!-- Admin: histórico geral -->
-    <div id="painel-historico-geral" class="painel oculto">
-      <div class="cartao">
-        <h2>Todas as entregas da semana</h2>
-        <div id="historico-geral"></div>
-      </div>
-    </div>
   </section>
 
   <p id="carregando" class="carregando">Carregando…</p>
@@ -545,6 +567,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=58"></script>
+<script src="app.js?v=59"></script>
 </body>
 </html>

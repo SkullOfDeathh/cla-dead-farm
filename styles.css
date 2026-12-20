@@ -1670,3 +1670,88 @@ details.cartao > summary h2 { display: inline; }
   .fila-aviso .btn { width: 100%; }
   .barra-copias .btn { flex: 1 1 100%; }
 }
+
+/* ---------- v59: fichas separadas, fusões do Farm, onda 2 ---------- */
+.minha-ficha-heroi .carteirinha { margin-top: var(--esp-1); }
+.acoes-carteirinha { margin-top: var(--esp-2); }
+.lista-fichas-publicas { display: grid; gap: var(--esp-2); min-width: 0; }
+.ficha-publica-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ficha-publica-item .mini-carteirinha { flex: 1 1 220px; }
+
+.registro-toolbar {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  background: linear-gradient(180deg, var(--superficie-2), var(--superficie));
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+  padding: var(--esp-3);
+  margin-bottom: var(--esp-3);
+  box-shadow: var(--sombra-cartao);
+}
+.registro-toolbar-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--esp-3);
+  align-items: end;
+  margin-top: var(--esp-2);
+}
+.registro-toolbar-linha label { margin-top: 0; }
+.registro-toolbar .registro-contador { margin: 0; justify-content: flex-end; }
+.registro-toolbar .acoes { margin-top: var(--esp-2); }
+
+/* Linha da ficha em grade fixa: código · nome · status · marcador · seta */
+.ficha-detalhes summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto 20px;
+  grid-template-areas: "codigo nome status extra seta";
+  align-items: center;
+  column-gap: var(--esp-2);
+}
+.ficha-codigo { grid-area: codigo; }
+.ficha-nome { grid-area: nome; min-width: 0; overflow-wrap: anywhere; }
+.ficha-status { grid-area: status; justify-self: start; }
+.ficha-extra { grid-area: extra; display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.ficha-detalhes summary::after { grid-area: seta; margin-left: 0; text-align: center; }
+
+#registro-form-details > summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-size: 1.05rem;
+  color: var(--vermelho-claro);
+}
+#registro-form-details > summary::after { margin-left: auto; }
+
+.filtro-entregas { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-bottom: var(--esp-3); }
+.filtro-entregas .btn.ativa {
+  background: linear-gradient(180deg, var(--vermelho-vivo), var(--vermelho-escuro));
+  border-color: var(--vermelho-vivo);
+  color: #fff;
+}
+.contagem-secao { color: var(--vermelho-claro); }
+#semanas-passadas > summary { min-height: 48px; display: flex; align-items: center; }
+#semanas-passadas > summary::after { margin-left: auto; }
+
+@media (max-width: 560px) {
+  .ficha-detalhes summary {
+    grid-template-columns: auto minmax(0, 1fr) 20px;
+    grid-template-areas:
+      "codigo nome seta"
+      "codigo status seta"
+      "codigo extra seta";
+    row-gap: 4px;
+  }
+  .ficha-codigo { align-self: start; }
+  .ficha-status { white-space: normal; }
+}
+
+@media (max-width: 420px) {
+  .registro-toolbar { padding: var(--esp-2); }
+  .registro-toolbar-linha { grid-template-columns: minmax(0, 1fr); gap: var(--esp-2); }
+  .registro-toolbar .registro-contador { justify-content: flex-start; }
+  .filtro-entregas .btn { flex: 1 1 calc(50% - var(--esp-2)); min-width: 0; }
+  .carteirinha-campos { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); font-size: 0.85rem; }
+  .carteirinha-codigo { font-size: 1.2rem; }
+  .ficha-publica-item .mini-carteirinha { flex-basis: 100%; }
+}

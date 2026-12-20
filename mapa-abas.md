@@ -9,24 +9,30 @@ Regras que não mudam: ids `painel-*` nunca são renomeados (só rótulo/grupo/o
 seguidor só vê o Início vazio; meta nunca muda sozinha; função preservada só entra
 com ordem explícita do dono, absorvendo uma superfície atual.
 
-## Registro de navegação (v56)
+## Registro de navegação (v59)
 
 | id | Rótulo (menu) | Curto (barra) | Grupo | Barra | Permissão | Badge |
 |---|---|---|---|---|---|---|
 | `painel-ranking` | Hoje | Hoje | Farm | membro 1 · liderança 1 · admin 1 | — (membro aprovado) | — |
 | `painel-registrar` | Registrar | Registrar | Farm | membro 2 · liderança 2 | só membro (admin não entrega) | — |
 | `painel-historico` | Minhas entregas | Entregas | Farm | membro 3 | só membro | — |
-| `painel-semanas` | Semanas anteriores | Semanas | Farm | — | — | — |
-| `painel-registro` | Minha ficha (Fichas p/ gerente) | Ficha | Clã | — (card "Falta seu ID" no Hoje) | — | id ("!" sem ID) |
-| `painel-resumo` | Resumo do clã | Resumo | Comando | — | `relatorios_ver` | — |
-| `painel-lideranca` | Liderança | Liderança | Comando | liderança 4 · admin 3 | liderança (`farm_aprovar_entregas` ou `membros_gerenciar`) | — |
-| `painel-aprovar-entregas` | Entregas pendentes (n) | Aprovar | Comando | liderança 3 · admin 2 | `farm_aprovar_entregas` | entregas |
-| `painel-aprovacoes` | Aprovações | Aprovações | Comando | — (badge no Mais) | `aprovacoes_membros` | cadastros |
-| `painel-metas` | Metas | Metas | Comando | — | `farm_metas` | — |
-| `painel-lideres` | Comando | Comando | Comando | — | `farm_oficiais` | — |
-| `painel-permissoes` | Patentes e permissões | Patentes | Comando | — | `permissoes_gerenciar` ou `patentes_gerenciar` | — |
-| `painel-historico-geral` | Entregas da semana | Entregas | Comando | — | `farm_aprovar_entregas` ou `relatorios_ver` | — |
+| `painel-registro` | Minha ficha | Ficha | Clã | — (card "Falta seu ID" no Hoje) | só membro | id ("!" sem ID) |
+| `painel-gerenciar-fichas` | Gerenciar fichas | Fichas | Gestão | — | `membros_gerenciar` | — |
+| `painel-resumo` | Números da semana | Números | Gestão | — | `relatorios_ver` | — |
+| `painel-lideranca` | Liderança | Liderança | Gestão | liderança 4 · admin 3 | liderança (`farm_aprovar_entregas` ou `membros_gerenciar`) | — |
+| `painel-aprovar-entregas` | Entregas pendentes (n) | Aprovar | Gestão | liderança 3 · admin 2 | `farm_aprovar_entregas` (decide) ou `relatorios_ver` (lê Todas as entregas) | entregas |
+| `painel-aprovacoes` | Membros e códigos (n) | Membros | Gestão | — (badge no Mais) | `aprovacoes_membros` | cadastros |
+| `painel-metas` | Meta do dia | Meta | Gestão | — | `farm_metas` | — |
+| `painel-lideres` | Quem recebe | Recebe | Gestão | — | `farm_oficiais` | — |
+| `painel-permissoes` | Patentes | Patentes | Gestão | — | `permissoes_gerenciar` ou `patentes_gerenciar` | — |
 | `painel-inicio` | Início | Início | Clã | — (seguidor não tem barra) | exceção: seguidor | — |
+
+Seções que moram dentro de painéis (não são abas): Semanas anteriores é uma
+seção recolhível lazy dentro do Hoje (`painel-ranking`); Todas as entregas é o
+filtro de leitura dentro de Entregas pendentes (`painel-aprovar-entregas`);
+Fichas do clã (mini-carteirinhas públicas) mora dentro da Minha ficha.
+Os painéis antigos de Semanas anteriores e de Entregas da semana foram
+absorvidos nessas seções na v59 — os destinos antigos não existem mais.
 
 Barra inferior por papel (máx. 5, rótulo ≤10 caracteres, item ativo com pílula):
 
@@ -37,8 +43,11 @@ Barra inferior por papel (máx. 5, rótulo ≤10 caracteres, item ativo com píl
 
 "Mais" soma o resto dos badges (cadastros pendentes + ID faltando) e some quando zera.
 Exceções declaradas de `mostrarPainel`: `painel-inicio` (seguidor) e `painel-registrar`
-durante uma edição em andamento. Origens de edição válidas: `painel-historico`,
-`painel-historico-geral`, `painel-aprovar-entregas` (contrato de edição).
+durante uma edição em andamento. Origens de edição válidas: `painel-historico` e
+`painel-aprovar-entregas` (editar pelo filtro Todas as entregas volta pra lá, com o
+filtro restaurado). Realtime (Q4): não remonta painel com formulário sujo/edição em
+andamento, preserva painel ativo/scroll/foco/details, e atualiza badges e rótulos
+com contagem sem trocar de painel.
 
 ## Checklist de celular (a cada pacote)
 
@@ -47,20 +56,26 @@ durante uma edição em andamento. Origens de edição válidas: `painel-histori
 - [ ] Conta membro: Hoje → Registrar → Minhas entregas em ≤3 toques; falta de hoje igual em toda tela
 - [ ] Conta admin: Aprovar na barra com badge certo; aviso de entrega nova abre a fila
 - [ ] Conta seguidor: só Início vazio, sem barra, sem dados
-- [ ] Editar entrega e receber atualização ao vivo no meio: nada do que foi digitado se perde
+- [ ] Editar entrega e receber atualização ao vivo no meio: nada do que foi digitado se perde (Q4: formulário sujo não remonta; scroll/foco/details preservados)
+- [ ] Minha ficha: carteirinha em destaque + mini-carteirinhas públicas; Gerenciar fichas só com `membros_gerenciar`, linhas alinhadas em grade
+- [ ] Hoje: Semanas anteriores só carrega ao expandir; Entregas pendentes: filtro Todas as entregas legível sem permissão de aprovar
 - [ ] `python3 scripts/verificar.py` → "LIBERADO pra publicar" (smoke de ids verde)
 
 ## Futuro (onde cada função preservada mora quando o dono ordenar)
 
-- **Membros/fãs (S2):** seção dentro de Fichas, absorvendo "Seguidores" de Aprovações.
+- **Membros/fãs (S2):** seção dentro de Gerenciar fichas, absorvendo "Seguidores" de Membros e códigos.
 - **Advertências (S3):** membro vê as suas na Minha ficha; Comando gere em Gestão.
-- **Formulário administrativo + Relatórios (S4):** Relatórios absorve Resumo do clã + tabela de membros.
+- **Formulário administrativo + Relatórios (S4):** Relatórios absorve Números da semana + tabela de membros.
 - **CR (S5):** grupo Recrutamento nasce aqui. Decisão pendente: vagas públicas quebrariam "seguidor só vê Início vazio"?
-- **CNC (S6):** reusa o formulário de ficha de Fichas — proibido segundo formulário.
-- **Hub Comando (Pacote 6, opcional):** Liderança + Resumo fundem só se o Pacote 4 não bastar; Aprovar nunca entra no hub.
+- **CNC (S6):** reusa o formulário de ficha de Gerenciar fichas — proibido segundo formulário.
+- **Hub Gestão (Pacote 6, opcional):** Liderança + Números da semana fundem só se o Pacote 4 não bastar; Aprovar nunca entra no hub.
 - Regra de entrada: menu do admin nunca passa de ~12 itens; cada função nova absorve uma superfície atual.
 
 ## Changelog
+
+- **v59 (2026-12-19):** Pacote 5 do painel de abas — fichas separadas: Minha ficha (carteirinha em destaque, salvar ID, mini-carteirinhas públicas do clã) e Gerenciar fichas (`membros_gerenciar`: lista completa em grade fixa, toolbar fixa de busca/filtro, formulário em "+ Nova ficha" que abre ao editar e no erro), com a trava de dados da v56 intacta.
+- **v59:** fusões do Farm — Semanas anteriores vira seção recolhível lazy dentro do Hoje; Todas as entregas vira filtro de leitura dentro de Entregas pendentes (quem só lê continua lendo, sem aprovar; edição volta pro filtro certo); Membros e códigos deixa só os pendentes abertos, com aprovados/seguidores/códigos recolhidos e contadores.
+- **v59:** onda 2 de nomes (Gestão, Números da semana, Membros e códigos (n), Meta do dia, Dias de evento, Quem recebe, Patentes) + guardas Q4 do realtime: formulário sujo/edição em andamento não remonta, scroll/foco/details preservados, badges e rótulos com contagem atualizam sem trocar o painel ativo.
 
 - **v58 (2026-12-19):** Pacote 4 do painel de abas — cálculo único "clã hoje" (`calcularClaHoje()`): bento, badges, pendências, Resumo e Liderança leem os mesmos números (fecharam/travando/falta idênticos aos de antes).
 - **v58:** fila única de decisões em Entregas pendentes — bloqueando hoje primeiro, ordem congelada na sessão (item novo entra no fim com aviso), cartão com contexto ("com esta, fecha hoje ✓", observação, idade), scroll ancorado, aprovar em 1 toque com Desfazer (janela de graça de 5s antes de gravar), cadastros na mesma fila, aprovadas de hoje recolhidas; Hoje do admin ganha bloco compacto de pendências (atalho, sem aprovar inline).
