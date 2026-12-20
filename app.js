@@ -120,7 +120,12 @@ const estado = {
   metaSugerida: null,   // { gasolina: {...}, sulfur: {...}, madeira: {...} } — só sugestão
   liderancaFonte: "",   // "banco" (RPC) ou "local" (fallback calculado na tela)
   renderPendente: false,
-  assinaturaDados: ""
+  assinaturaDados: "",
+  filaOrdem: null,      // ordem congelada da fila única (chaves "e:id"/"c:id") ou null = recalcular
+  filaNovos: 0,         // itens que chegaram com a fila congelada (aviso na tela)
+  filaAncora: null,     // chave do item pra ancorar o scroll depois de decidir
+  aprovacoesGraca: new Map(), // id -> { timer } aprovações na janela de Desfazer
+  checklist: {}         // checklist abertura/fechamento marcado na tela (não grava no banco)
 };
 
 // ---------- falhas visíveis (nada falha em silêncio) ----------
@@ -1287,21 +1292,8 @@ function renderizarBento(linhas) {
   const metas = estado.metas;
   const eventoHoje = Boolean(diaSemFarmHoje());
   if (admin) {
-    const pendEntregas = pendentesEntregasTotal();
-    const pendCadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length;
-    const ativos = linhas.length;
-    const fecharamHoje = linhas.filter(l => l.prog.status === "completo").length;
-    const pctFecharam = ativos ? Math.round((fecharamHoje / ativos) * 100) : 0;
-    const media = metas && ativos ? Math.round(linhas.reduce((s, l) => s + l.prog.pct, 0) / ativos) : 0;
-    // Travando = quem ainda não fechou e está em risco pelo ritmo do dia.
-    const ritmo = estado.ritmoLideranca || [];
-    const travando = ritmo.length
-      ? ritmo.filter(l => !l.fechou_hoje && ["vermelho", "amarelo"].includes(l.risco_geral)).length
-      : linhas.filter(l => metas && l.prog.status !== "completo").length;
-    const pendentesTodas = [...estado.todasEntregas, ...(estado.pendentesAntigas || [])].filter(e => statusEntrega(e) === "pendente");
-    const maisAntigaH = pendentesTodas.length
-      ? Math.max(0, Math.floor((Date.now() - Math.min(...pendentesTodas.map(e => new Date(e.created_at).getTime()))) / 3600000))
-      : null;
+    const cla = calcularClaHoje();
+    const { pendEntregas, pendCadastros, ativos, fecharamHoje, pctFecharam, media, travando, maisAntigaH } = cla;
     caixa.innerHTML = `
       <div class="bento">
         <div class="cartao cartao-destaque bento-heroi">
@@ -1316,6 +1308,7 @@ function renderizarBento(linhas) {
         <button type="button" class="cartao cartao-discreto bento-mini bento-tocavel" data-ir-painel="painel-aprovar-entregas"><span class="bento-numero">${pendEntregas}</span><span class="bento-legenda">entregas pendentes ›</span></button>
         <button type="button" class="cartao cartao-discreto bento-mini bento-tocavel" data-ir-painel="painel-aprovacoes"><span class="bento-numero">${pendCadastros}</span><span class="bento-legenda">cadastros pra aprovar ›</span></button>
       </div>`;
+    renderizarPendenciasHoje();
     renderizarFaixaSemana();
     return;
   }
@@ -1333,7 +1326,215 @@ function renderizarBento(linhas) {
       <div class="cartao cartao-discreto bento-mini"><span class="bento-numero">${posicao ? posicao + "º" : "—"}</span><span class="bento-legenda">sua posição hoje</span></div>
       <div class="cartao cartao-discreto bento-mini"><span class="bento-numero">${eu ? `${eu.dias_fechados || 0}/${eu.dias_farm_decorridos || 0}` : "—"}</span><span class="bento-legenda">dias fechados na semana</span></div>
     </div>`;
+  const caixaPendHoje = el("pendencias-hoje");
+  if (caixaPendHoje) caixaPendHoje.innerHTML = "";
   renderizarFaixaSemana();
+}
+
+// Bloco compacto de pendências no Hoje do admin: atalho pra fila
+// (decisão mora na fila — aqui não aprova inline).
+function renderizarPendenciasHoje() {
+  const caixa = el("pendencias-hoje");
+  if (!caixa) return;
+  if (!temPermissao("farm_aprovar_entregas")) { caixa.innerHTML = ""; return; }
+  const itens = montarItensFila().filter(i => i.tipo === "entrega");
+  if (!itens.length) { caixa.innerHTML = ""; return; }
+  caixa.innerHTML = `
+    <div class="cartao cartao-discreto pendencias-hoje">
+      <h3 class="subtitulo-secao">⏳ Esperando sua decisão</h3>
+      ${itens.slice(0, 3).map(i => `
+        <button type="button" class="pendencia-item" data-ir-painel="painel-aprovar-entregas">
+          <span class="pend-hoje-texto"><strong>${escapar(i.nome)}</strong> — ${i.valoresTxt} · ${escapar(i.contextoTxt)} · ${i.idadeTxt}</span><span>›</span>
+        </button>`).join("")}
+      <div class="acoes"><button type="button" class="btn btn-mini btn-aprovar" data-ir-painel="painel-aprovar-entregas">Ver todas na fila (${itens.length})</button></div>
+    </div>`;
+}
+
+// ---------- fila única de decisões (Entregas pendentes) ----------
+// Ordem: bloqueando hoje (aprovar fecha o dia) → mais antigas →
+// cadastros → resto (próprias entregas, que outro Comando decide).
+// Congelada durante a sessão: item novo entra no fim com aviso;
+// a ordem só recalcula ao reabrir a fila ou tocar em "Atualizar fila".
+const GRACA_APROVACAO_MS = 5000;
+
+function idadeTxt(iso) {
+  const min = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `há ${h}h`;
+  return `há ${Math.floor(h / 24)}d`;
+}
+
+// Contexto de uma entrega pendente: o que acontece se aprovar agora.
+function contextoEntrega(e) {
+  const metas = estado.metas;
+  const dia = dataISO(new Date(e.created_at));
+  const hoje = hojeISO();
+  if (!metas || RECURSOS.every(r => (metas[r.chave] || 0) === 0)) {
+    return { bloqueando: false, texto: dia === hoje ? "sem meta definida" : `semana de ${rotuloSemanaDe(e.created_at)}` };
+  }
+  // Somas aprovadas do dia da entrega (semana atual via ranking_dias).
+  const linhaDia = (estado.rankingDias || []).find(r => r.user_id === e.user_id && r.dia === dia);
+  if (!linhaDia && dia !== hoje) {
+    return { bloqueando: false, texto: `semana de ${rotuloSemanaDe(e.created_at)} — conta pro dia dela` };
+  }
+  const faltaDepois = [];
+  let fecha = true;
+  for (const r of RECURSOS) {
+    const meta = metas[r.chave] || 0;
+    if (!meta) continue;
+    const aprovadoDia = linhaDia ? Number(linhaDia[r.chave]) || 0 : 0;
+    const depois = aprovadoDia + (Number(e[r.chave]) || 0);
+    if (depois < meta) { fecha = false; faltaDepois.push(`${r.emoji} ${meta - depois}`); }
+  }
+  if (fecha) {
+    return { bloqueando: true, texto: dia === hoje ? "com esta, fecha hoje ✓" : `com esta, fecha o dia ${formatarDataCurta(dia)} ✓` };
+  }
+  return { bloqueando: false, texto: `depois dela faltam ${faltaDepois.join(" · ")}${dia === hoje ? " hoje" : ` no dia ${formatarDataCurta(dia)}`}` };
+}
+
+function montarItensFila() {
+  const nomePorId = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
+  const admin = estado.perfil?.role === "admin";
+  const entregas = [...estado.todasEntregas, ...(estado.pendentesAntigas || [])]
+    .filter(e => statusEntrega(e) === "pendente")
+    .map(e => {
+      const ctx = contextoEntrega(e);
+      return {
+        tipo: "entrega", chave: `e:${e.id}`, id: e.id, entrega: e,
+        nome: nomePorId.get(e.user_id) || "Membro",
+        valoresTxt: RECURSOS.map(r => `${r.emoji} ${e[r.chave] || 0}`).join(" · "),
+        contextoTxt: ctx.texto, bloqueando: ctx.bloqueando,
+        idadeTxt: idadeTxt(e.created_at), criadoEm: new Date(e.created_at).getTime(),
+        propria: e.user_id === estado.usuario?.id && !admin
+      };
+    });
+  const cadastros = temPermissao("aprovacoes_membros")
+    ? estado.todosPerfis
+      .filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor")
+      .map(p => ({
+        tipo: "cadastro", chave: `c:${p.id}`, id: p.id, perfil: p,
+        nome: p.display_name, idadeTxt: idadeTxt(p.created_at),
+        criadoEm: new Date(p.created_at).getTime(), propria: false, bloqueando: false
+      }))
+    : [];
+  const decidiveis = entregas.filter(i => !i.propria);
+  const ordenadas = [
+    ...decidiveis.filter(i => i.bloqueando).sort((a, b) => a.criadoEm - b.criadoEm),
+    ...decidiveis.filter(i => !i.bloqueando).sort((a, b) => a.criadoEm - b.criadoEm),
+    ...cadastros.sort((a, b) => a.criadoEm - b.criadoEm),
+    ...entregas.filter(i => i.propria).sort((a, b) => a.criadoEm - b.criadoEm)
+  ];
+  return ordenadas;
+}
+
+function aplicarOrdemFila(itens) {
+  if (!estado.filaOrdem) {
+    estado.filaOrdem = itens.map(i => i.chave);
+    estado.filaNovos = 0;
+    return itens;
+  }
+  const porChave = new Map(itens.map(i => [i.chave, i]));
+  const congelados = estado.filaOrdem.filter(c => porChave.has(c)).map(c => porChave.get(c));
+  const novos = itens.filter(i => !estado.filaOrdem.includes(i.chave));
+  estado.filaNovos = novos.length;
+  estado.filaOrdem = [...congelados.map(i => i.chave), ...novos.map(i => i.chave)];
+  return [...congelados, ...novos];
+}
+
+function cartaoFilaEntrega(i) {
+  const e = i.entrega;
+  const emGraca = estado.aprovacoesGraca.has(String(e.id));
+  const acoes = emGraca
+    ? `<span class="status status-completo">Aprovada ✓</span>
+       <button type="button" class="btn btn-mini btn-secundario" data-desfazer-aprovacao="${e.id}">Desfazer</button>
+       <span class="quando">grava em instantes…</span>`
+    : i.propria
+      ? `<button type="button" class="btn btn-mini btn-secundario" disabled title="Você não decide a própria entrega">Aguardando outro Comando</button>`
+      : `<button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
+         <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>`;
+  return `
+    <li class="fila-item${i.bloqueando ? " fila-bloqueando" : ""}${emGraca ? " fila-graca" : ""}" data-fila-item="${i.chave}">
+      <div>
+        <span class="quem">${escapar(i.nome)}</span>
+        <span class="valores"> — ${i.valoresTxt}</span><br>
+        <span class="fila-contexto">${i.bloqueando ? "🔥 " : ""}${escapar(i.contextoTxt)} · ${i.idadeTxt}</span><br>
+        <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
+      </div>
+      <div class="acoes">${acoes}</div>
+    </li>`;
+}
+
+function cartaoFilaCadastro(i) {
+  const p = i.perfil;
+  const admin = estado.perfil?.role === "admin";
+  const idInf = (p.id_oxide || "").trim();
+  const ficha = idInf ? estado.registros.find(r => normalizarNick(r.id_oxide) === normalizarNick(idInf)) : null;
+  const duplicado = estado.todosPerfis.some(o => o.id !== p.id && o.approved && o.tipo_acesso !== "seguidor" &&
+    (normalizarNick(o.display_name) === normalizarNick(p.display_name) || (idInf && normalizarNick(o.id_oxide) === normalizarNick(idInf))));
+  return `
+    <li class="fila-item" data-fila-item="${i.chave}">
+      <div>
+        <span class="quem">👥 ${escapar(p.display_name)}</span> <span class="status status-andamento">cadastro</span><br>
+        <span class="fila-contexto">aguardando aprovação · ${i.idadeTxt}</span><br>
+        <span class="quando">cadastro em ${formatarDataHora(p.created_at)} · e-mail confirmado ✓<br>
+        ${idInf ? `ID no Oxide informado: <strong>${escapar(idInf)}</strong>${ficha ? ` · ficha ${escapar(ficha.codigo)} (${escapar(nomeExibicaoRegistro(ficha))})` : " · sem ficha com esse ID ainda"}` : "sem ID no Oxide informado"}</span>
+        ${duplicado ? `<br><span class="status status-andamento">⚠️ já existe membro com esse nome/ID — confira antes de aprovar</span>` : ""}
+        ${p.id_conflito ? `<br><span class="status status-andamento">⚠️ ID informado já está em outra conta</span>` : ""}
+      </div>
+      <div class="acoes">
+        <select class="seletor-cargo" data-patente-aprovacao="${p.id}" aria-label="Patente de ${escapar(p.display_name)}">
+          ${opcoesPatentes(estado.patentes.find(pa => pa.nome === "SOLDADO")?.id || "")}
+        </select>
+        <button type="button" class="btn btn-mini btn-aprovar" data-aprovar="${p.id}">Aprovar</button>
+        ${admin ? `<button type="button" class="btn btn-mini btn-reprovar" data-reprovar="${p.id}">Reprovar</button>` : ""}
+      </div>
+    </li>`;
+}
+
+function renderizarFila() {
+  const caixa = el("lista-entregas-pendentes");
+  if (!caixa) return;
+  const podeEntregas = temPermissao("farm_aprovar_entregas");
+  const itens = aplicarOrdemFila(montarItensFila().filter(i => i.tipo !== "entrega" || podeEntregas));
+  const banner = estado.filaNovos > 0
+    ? `<div class="fila-aviso">🔔 ${estado.filaNovos === 1 ? "Chegou 1 item novo" : `Chegaram ${estado.filaNovos} itens novos`} — ${estado.filaNovos === 1 ? "entrou" : "entraram"} no fim da fila pra não bagunçar sua ordem.
+        <button type="button" class="btn btn-mini btn-secundario" data-atualizar-fila="1">Atualizar fila</button></div>`
+    : "";
+  caixa.innerHTML = banner + (itens.length
+    ? `<ul class="lista">${itens.map(i => i.tipo === "cadastro" ? cartaoFilaCadastro(i) : cartaoFilaEntrega(i)).join("")}</ul>`
+    : `<p class="vazio">Nenhuma pendência na fila. 🎉</p>`);
+  // Aprovadas de hoje (leitura, recolhido)
+  const caixaAprovadas = el("aprovadas-hoje");
+  if (caixaAprovadas) {
+    const hoje = hojeISO();
+    const nomePorId = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
+    const aprovadas = estado.todasEntregas.filter(e => statusEntrega(e) === "aprovada" && dataISO(new Date(e.created_at)) === hoje);
+    caixaAprovadas.innerHTML = aprovadas.length
+      ? `<ul class="lista">${aprovadas.map(e => `
+          <li><div>
+            <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
+            <span class="valores"> — ${RECURSOS.map(r => `${r.emoji} ${e[r.chave] || 0}`).join(" · ")}</span> <span class="status status-completo">aprovada</span><br>
+            <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
+          </div></li>`).join("")}</ul>`
+      : `<p class="vazio">Nenhuma entrega aprovada hoje ainda.</p>`;
+    const resumo = el("aprovadas-hoje-resumo");
+    if (resumo) resumo.textContent = `Aprovadas de hoje (${aprovadas.length})`;
+  }
+  // Âncora de scroll: volta pro item seguinte ao decidido, sem jogar pro topo.
+  if (estado.filaAncora) {
+    const alvo = caixa.querySelector(`[data-fila-item="${CSS.escape(estado.filaAncora)}"]`);
+    estado.filaAncora = null;
+    if (alvo) alvo.scrollIntoView({ block: "nearest" });
+  }
+}
+
+// Chave do próximo item da fila depois do item decidido (âncora de scroll).
+function proximaChaveFila(chaveAtual) {
+  const ordem = estado.filaOrdem || [];
+  const idx = ordem.indexOf(chaveAtual);
+  if (idx < 0) return null;
+  return ordem[idx + 1] || ordem[idx - 1] || null;
 }
 
 // Mostra um painel e marca a aba correspondente no menu.
@@ -1347,6 +1548,7 @@ function mostrarPainel(id) {
   const permitido = !item || PAINEIS_EXCECAO.has(id) || itemVisivel(item, admin)
     || (id === "painel-registrar" && Boolean(estado.editandoId));
   if (!permitido) return;
+  if (id === "painel-aprovar-entregas") { estado.filaOrdem = null; estado.filaNovos = 0; renderizarFila(); }
   lembrarAba(id);
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   painel.classList.remove("oculto");
@@ -1365,9 +1567,10 @@ function mostrarPainel(id) {
 // (entregas aguardando aprovação + cadastros aguardando aprovação).
 function atualizarBadge(admin) {
   const badge = el("menu-badge");
-  const entregasPendentes = temPermissao("farm_aprovar_entregas") ? estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length : 0;
+  const cla = calcularClaHoje();
+  const entregasPendentes = temPermissao("farm_aprovar_entregas") ? cla.pendEntregas : 0;
   // Só conta cadastro que já confirmou o e-mail (antes disso, não aparece pra aprovação).
-  const cadastrosPendentes = temPermissao("aprovacoes_membros") ? estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length : 0;
+  const cadastrosPendentes = temPermissao("aprovacoes_membros") ? cla.pendCadastros : 0;
   const total = entregasPendentes + cadastrosPendentes;
   badge.textContent = total > 99 ? "99+" : String(total);
   badge.classList.toggle("oculto", total === 0);
@@ -1462,9 +1665,10 @@ function oficialSemConta(lider) {
 }
 function pendenciasComando() {
   const itens = [];
-  const entregas = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente").length + (estado.pendentesAntigas || []).length;
+  const cla = calcularClaHoje();
+  const entregas = cla.pendEntregas;
   if (entregas) itens.push({ texto: `⏳ ${entregas} ${entregas === 1 ? "entrega" : "entregas"} aguardando aprovação`, painel: "painel-aprovar-entregas", permissao: "farm_aprovar_entregas" });
-  const cadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor").length;
+  const cadastros = cla.pendCadastrosMembros;
   if (cadastros) itens.push({ texto: `👥 ${cadastros} ${cadastros === 1 ? "cadastro" : "cadastros"} aguardando aprovação`, painel: "painel-aprovacoes", permissao: "aprovacoes_membros" });
   if (!estado.metas) itens.push({ texto: "🎯 Meta diária não definida", painel: "painel-metas", permissao: "farm_metas" });
   const semId = estado.registros.filter(fichaIncompleta).length;
@@ -1608,6 +1812,70 @@ function calcularRitmoDiario(semana) {
       entregou_hoje: entregouHoje, fechou_hoje: fechouHoje, risco_geral: riscoGeral, acao_sugerida: acao, motivo_acao: motivo
     };
   }).sort((a, b) => (a.numero_membro ?? 999) - (b.numero_membro ?? 999));
+}
+
+// ---------- clã hoje: cálculo único (Mini-E5) ----------
+// Uma fonte só pros números do dia: bento do admin, badges, pendências,
+// Resumo e Liderança leem daqui — mesmo número em todo lugar.
+// As fórmulas são as mesmas que cada tela calculava antes (teste dourado:
+// fecharam/travando/falta por membro saem idênticos).
+function calcularClaHoje() {
+  const metas = estado.metas;
+  const eventoHoje = Boolean(diaSemFarmHoje());
+  const linhas = (estado.ranking || [])
+    .filter(r => !(estado.perfil?.role === "admin" && r.user_id === estado.usuario?.id))
+    .map(r => {
+      const total = {
+        gasolina: Number(r.gasolina) || 0,
+        sulfur: Number(r.sulfur) || 0,
+        madeira: Number(r.madeira) || 0
+      };
+      const totalSemana = {
+        gasolina: Number(r.semana_gasolina) || 0,
+        sulfur: Number(r.semana_sulfur) || 0,
+        madeira: Number(r.semana_madeira) || 0
+      };
+      let prog = progressoDe(total, metas);
+      if (eventoHoje && metas) prog = { ...prog, rotuloStatus: "Evento hoje" };
+      return { ...r, total, totalSemana, prog };
+    });
+  const ativos = linhas.length;
+  const fecharamHoje = linhas.filter(l => l.prog.status === "completo").length;
+  const pctFecharam = ativos ? Math.round((fecharamHoje / ativos) * 100) : 0;
+  const media = metas && ativos ? Math.round(linhas.reduce((s, l) => s + l.prog.pct, 0) / ativos) : 0;
+  // Travando = quem ainda não fechou e está em risco pelo ritmo do dia.
+  const ritmo = estado.ritmoLideranca || [];
+  const travando = ritmo.length
+    ? ritmo.filter(l => !l.fechou_hoje && ["vermelho", "amarelo"].includes(l.risco_geral)).length
+    : linhas.filter(l => metas && l.prog.status !== "completo").length;
+  const pendEntregas = pendentesEntregasTotal();
+  const pendCadastros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado).length;
+  const pendCadastrosMembros = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor").length;
+  const pendentesTodas = [...estado.todasEntregas, ...(estado.pendentesAntigas || [])].filter(e => statusEntrega(e) === "pendente");
+  const maisAntigaH = pendentesTodas.length
+    ? Math.max(0, Math.floor((Date.now() - Math.min(...pendentesTodas.map(e => new Date(e.created_at).getTime()))) / 3600000))
+    : null;
+  // Membros que farmam (base do Resumo): mesmos resumos por membro de antes.
+  const aprovados = estado.todosPerfis.filter(p => p.approved && p.tipo_acesso !== "seguidor");
+  const entregasPorMembro = new Map();
+  for (const p of aprovados) entregasPorMembro.set(p.id, []);
+  for (const e of estado.todasEntregas) {
+    if (entregasPorMembro.has(e.user_id)) entregasPorMembro.get(e.user_id).push(e);
+  }
+  const membrosFarm = aprovados.filter(p => p.role !== "admin" && p.tipo_acesso !== "seguidor");
+  const membros = membrosFarm.map(p => {
+    const resumo = resumoDiasMembro(entregasPorMembro.get(p.id) || [], metas, semanaAtual());
+    const prog = progressoDe(resumo.hoje, metas);
+    return { perfil: p, total: resumo.hoje, totalSemana: resumo.totalSemana, prog, diasFechados: resumo.diasFechados, diasFarmDecorridos: resumo.diasFarmDecorridos };
+  });
+  const totalCla = somarEntregas(estado.todasEntregas);
+  const completos = membros.filter(l => l.prog.status === "completo").length;
+  const totalDiasFechados = membros.reduce((s, l) => s + l.diasFechados, 0);
+  return {
+    linhas, membros, membrosFarm, aprovados, ativos, fecharamHoje, pctFecharam,
+    media, travando, pendEntregas, pendCadastros, pendCadastrosMembros,
+    pendentesTodas, maisAntigaH, totalCla, completos, totalDiasFechados, eventoHoje
+  };
 }
 
 // Sugestão de meta DIÁRIA: mediana diária das últimas 4 semanas +
@@ -1793,7 +2061,25 @@ function renderizarLideranca() {
   const linhas = estado.ritmoLideranca || [];
   const janela = janelaCobranca();
 
-  // 1) Ritmo de hoje
+  // 1) Lista única por risco: um bloco por membro, ação no rodapé.
+  const ordemRisco = { vermelho: 0, amarelo: 1, aguardando_comando: 2, observando: 3, verde: 4, sem_meta: 5 };
+  const linhasRisco = [...linhas].sort((a, b) =>
+    (ordemRisco[a.risco_geral] ?? 9) - (ordemRisco[b.risco_geral] ?? 9) ||
+    (a.numero_membro ?? 999) - (b.numero_membro ?? 999));
+  const cla = calcularClaHoje();
+  const acaoDoBloco = (l) => {
+    if (l.acao_sugerida === "aprovar_pendente" || l.risco_geral === "aguardando_comando") {
+      return `<div class="acoes lideranca-acao"><button type="button" class="btn btn-mini btn-aprovar" data-ir-painel="painel-aprovar-entregas">Aprovar na fila</button></div>`;
+    }
+    if (l.acao_sugerida === "meta_completa") {
+      return `<div class="acoes lideranca-acao"><button type="button" class="btn btn-mini btn-secundario" data-copiar-reconhecimento="${l.user_id}">Copiar reconhecimento</button></div>`;
+    }
+    if (!["amarelo", "vermelho"].includes(l.risco_geral)) return "";
+    if (janela.evento) return `<p class="dica lideranca-acao">🎉 Hoje é dia de evento — farm não obrigatório. Sem cobrança.</p>`;
+    if (!janela.ativa) return `<p class="dica lideranca-acao">Fora da janela de cobrança — próximo momento: <strong>${janela.proxima}</strong>.</p>`;
+    if (janela.tipo === "ultima" && l.risco_geral !== "vermelho") return `<p class="dica lideranca-acao">Janela de última chance (22h) é só pra risco 🔴.</p>`;
+    return `<div class="acoes lideranca-acao"><button type="button" class="btn btn-mini btn-primario" data-copiar-cobranca-lideranca="${l.user_id}">Copiar cobrança (${janela.rotulo})</button></div>`;
+  };
   if (!estado.metas) {
     caixaRitmo.innerHTML = `<p class="vazio">Meta diária ainda não definida — sem meta, não tem ritmo pra medir.</p>
       ${temPermissao("farm_metas") ? `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button></div>` : ""}`;
@@ -1801,8 +2087,8 @@ function renderizarLideranca() {
     caixaRitmo.innerHTML = `<p class="vazio">Nenhum membro ativo pra medir ainda.</p>`;
   } else {
     caixaRitmo.innerHTML = `
-      <p class="dica">Hoje · ${linhas[0].dias_decorridos} de ${linhas[0].dias_farm_total} dias de farm decorridos na semana${linhas[0].evento_hoje ? " · hoje é dia de evento 🎉" : ""}</p>
-      ${linhas.map(l => `
+      <p class="dica">Hoje · fecharam <strong>${cla.fecharamHoje}/${cla.ativos}</strong> · <strong>${cla.travando}</strong> travando · ${linhas[0].dias_decorridos} de ${linhas[0].dias_farm_total} dias de farm decorridos na semana${linhas[0].evento_hoje ? " · hoje é dia de evento 🎉" : ""}</p>
+      ${linhasRisco.map(l => `
         <div class="lideranca-membro">
           <div class="lideranca-membro-topo">
             <span class="quem">${escapar(l.display_name)}${l.codigo ? ` <span class="codigo-badge">${escapar(String(l.codigo).replace(/^DEAD-/, "D-"))}</span>` : l.numero_membro ? ` <span class="codigo-badge">D-${String(l.numero_membro).padStart(3, "0")}</span>` : ""}</span>
@@ -1812,56 +2098,23 @@ function renderizarLideranca() {
             const d = l.recursos[r.chave];
             return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: <strong>${d.aprovado}/${d.meta}</strong> hoje${d.pendente ? ` · ⏳ ${d.pendente} pendente` : ""}${d.falta ? ` · falta <strong>${d.falta}</strong>` : " · ✅ fechou"} ${seloRisco(d.risco)}</p>`;
           }).join("")}
-          <p class="quando">📅 ${l.dias_fechados} de ${l.dias_decorridos} dias fechados${l.entregou_hoje ? " · entregou hoje ✓" : ""}${l.pendente_mais_antigo_horas ? ` · pendente há ${l.pendente_mais_antigo_horas}h` : ""}</p>
+          <p class="quando">📅 ${l.dias_fechados} de ${l.dias_decorridos} dias fechados${l.entregou_hoje ? " · entregou hoje ✓" : ""}${l.pendente_mais_antigo_horas ? ` · pendente há ${l.pendente_mais_antigo_horas}h` : ""}${l.motivo_acao ? `<br>${escapar(l.motivo_acao)}` : ""}</p>
+          ${acaoDoBloco(l)}
         </div>`).join("")}`;
   }
 
-  // 2) Quem precisa de empurrão
+  // 2) Barra de cópias do dia (prévia antes de copiar, como na v56)
   const caixaEmpurrao = el("lideranca-empurrao");
-  const itensEmpurrao = [];
-  for (const l of linhas) {
-    if (l.acao_sugerida === "aprovar_pendente" || l.risco_geral === "aguardando_comando") {
-      itensEmpurrao.push(`
-        <div class="lideranca-membro">
-          <div class="lideranca-membro-topo"><span class="quem">⏳ ${escapar(l.display_name)}</span>${seloRisco("aguardando_comando")}</div>
-          <p class="dica">Já entregou o que falta hoje — aprova as entregas de ${escapar(l.display_name)}, não cobra o membro.</p>
-          <div class="acoes"><button type="button" class="btn btn-mini btn-aprovar" data-ir-painel="painel-aprovar-entregas">Aprovar entregas</button></div>
-        </div>`);
-      continue;
-    }
-    if (l.acao_sugerida === "meta_completa") {
-      const r = piorRecurso(l);
-      itensEmpurrao.push(`
-        <div class="lideranca-membro">
-          <div class="lideranca-membro-topo"><span class="quem">✅ ${escapar(l.display_name)}</span>${seloRisco("verde")}</div>
-          <p class="dica">Fechou a meta de hoje. Reconhecer também é liderança.</p>
-          <div class="acoes"><button type="button" class="btn btn-mini btn-secundario" data-copiar-reconhecimento="${l.user_id}">Copiar reconhecimento</button></div>
-        </div>`);
-      continue;
-    }
-    if (!["amarelo", "vermelho"].includes(l.risco_geral)) continue;
-    const r = piorRecurso(l);
-    const d = r ? l.recursos[r.chave] : null;
-    let acaoHtml;
-    if (janela.evento) {
-      acaoHtml = `<p class="dica">🎉 Hoje é dia de evento — farm não obrigatório. Sem cobrança.</p>`;
-    } else if (!janela.ativa) {
-      acaoHtml = `<p class="dica">Fora da janela de cobrança — próximo momento: <strong>${janela.proxima}</strong>.</p>`;
-    } else if (janela.tipo === "ultima" && l.risco_geral !== "vermelho") {
-      acaoHtml = `<p class="dica">Janela de última chance (22h) é só pra risco 🔴.</p>`;
-    } else {
-      acaoHtml = `<div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-copiar-cobranca-lideranca="${l.user_id}">Copiar cobrança (${janela.rotulo})</button></div>`;
-    }
-    itensEmpurrao.push(`
-      <div class="lideranca-membro">
-        <div class="lideranca-membro-topo"><span class="quem">${escapar(l.display_name)}</span>${seloRisco(l.risco_geral)}</div>
-        <p class="dica">${d ? `Faltam <strong>${d.falta}</strong> de ${r.svg} ${r.rotulo} pra fechar hoje (${d.aprovado}/${d.meta}).` : ""} ${escapar(l.motivo_acao || "")}</p>
-        ${acaoHtml}
-      </div>`);
-  }
-  caixaEmpurrao.innerHTML = itensEmpurrao.length
-    ? itensEmpurrao.join("")
-    : `<p class="vazio">Ninguém precisando de empurrão agora. 💀</p>`;
+  const ehSabado = agoraCla().diaSemana === 6;
+  const ehDomingo = agoraCla().diaSemana === 0;
+  caixaEmpurrao.innerHTML = `
+    <p class="dica">${janela.evento ? "🎉 Hoje é dia de evento — sem cobrança." : janela.ativa ? `Janela de cobrança aberta: <strong>${janela.rotulo}</strong>.` : `Próxima janela de cobrança: <strong>${janela.proxima}</strong>.`} Todo texto mostra prévia antes de copiar.</p>
+    <div class="acoes barra-copias">
+      ${ehSabado ? `<button type="button" class="btn btn-mini btn-primario" data-copiar-fechamento="1">Copiar fechamento de sábado</button>` : ""}
+      ${ehDomingo ? `<button type="button" class="btn btn-mini btn-primario" data-copiar-abertura="1">Copiar abertura de domingo</button>` : ""}
+      <button type="button" class="btn btn-mini btn-secundario" data-copiar-resumo-dia="1">Copiar resumo pro Discord</button>
+      <button type="button" class="btn btn-mini btn-secundario" data-copiar-cobranca-dia="1">Copiar cobrança pro WhatsApp</button>
+    </div>`;
 
   // 3) Meta sugerida — próxima semana (sugestão; quem define é a liderança)
   const caixaMeta = el("lideranca-meta");
@@ -1876,7 +2129,11 @@ function renderizarLideranca() {
       ${RECURSOS.map(r => {
         const s = sug[r.chave];
         if (!s) return "";
-        return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: atual <strong>${s.meta_atual}/dia</strong> → sugerida <strong>${s.meta_sugerida}/dia</strong><br><span class="quando">${escapar(s.motivo || "")}</span></p>`;
+        const evidencia = [
+          s.mediana_4sem !== null && s.mediana_4sem !== undefined ? `mediana de ${Math.round(s.mediana_4sem)}/dia nas últimas 4 semanas` : null,
+          s.taxa_bateram !== null && s.taxa_bateram !== undefined ? `${Math.round(s.taxa_bateram * 100)}% dos dias fecharam na semana passada` : null
+        ].filter(Boolean).join(" · ");
+        return `<p class="lideranca-recurso">${r.svg} ${r.rotulo}: atual <strong>${s.meta_atual}/dia</strong> → sugerida <strong>${s.meta_sugerida}/dia</strong><br><span class="quando">${escapar(s.motivo || "")}${evidencia ? `<br>Base: ${evidencia}.` : ""}</span></p>`;
       }).join("")}
       <p class="dica"><strong>Sugestão automática. Quem define a meta é a liderança.</strong> O botão só pré-preenche o formulário de Metas — nada é salvo sem você conferir e salvar.</p>
       <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-usar-meta-sugerida="1">Usar como base em Metas (semana de ${proxTxt})</button></div>`;
@@ -1917,6 +2174,57 @@ function renderizarLideranca() {
       <div class="acoes"><button type="button" class="btn btn-mini btn-primario" data-copiar-fechamento="1">Copiar fechamento</button></div></div>`);
   }
   caixaSug.innerHTML = cartoes.length ? cartoes.join("") : `<p class="vazio">Nada pendente. O clã tá em dia. 💀</p>`;
+
+  renderizarChecklist();
+}
+
+// Texto de abertura de domingo (semana nova, meta diária).
+function textoAberturaDomingo() {
+  const metas = estado.metas || {};
+  const metasTxt = RECURSOS.filter(r => (metas[r.chave] || 0) > 0).map(r => `${r.emoji} ${metas[r.chave]}`).join(" · ");
+  const semana = semanaAtual();
+  return `💀 SEMANA NOVA — DEAD FARM
+Semana de ${semana.texto} (domingo a sábado).
+Meta diária: ${metasTxt || "a definir"} por dia — zera à meia-noite: o que não entregar no dia, perdeu.
+Registra cada entrega no site e escolhe o Comando que recebeu. Só conta depois da aprovação.
+https://deadfarm.vercel.app`;
+}
+
+// Checklist Abertura de domingo / Fechamento de sábado (rotina do Comando).
+// Mora na Liderança: é a tela de decisão do dia. Marcação só na tela.
+document.addEventListener("change", (ev) => {
+  const caixaCheck = ev.target.closest?.("[data-checklist]");
+  if (caixaCheck) estado.checklist[caixaCheck.dataset.checklist] = caixaCheck.checked;
+});
+
+function renderizarChecklist() {
+  const caixa = el("lideranca-checklist");
+  if (!caixa) return;
+  if (!ehLideranca()) { caixa.innerHTML = ""; return; }
+  const cla = calcularClaHoje();
+  const diaSemana = agoraCla().diaSemana;
+  const semana = semanaAtual();
+  const fimData = dataISO(new Date(new Date(semana.fimISO).getTime() - 86400000));
+  const eventosSemana = (estado.diasSemFarm || []).filter(d => d.data >= semana.inicioData && d.data <= fimData);
+  const item = (id, texto, extra = "") => `
+    <label class="checklist-item">
+      <input type="checkbox" data-checklist="${id}" ${estado.checklist[id] ? "checked" : ""}>
+      <span>${texto}</span>${extra}
+    </label>`;
+  const grupoDomingo = `
+    <h3 class="subtitulo-secao">🌅 Abertura de domingo${diaSemana === 0 ? " — hoje" : ""}</h3>
+    ${item("dom-pendencias", `Zerar a fila de decisões (${cla.pendEntregas} ${cla.pendEntregas === 1 ? "entrega" : "entregas"} + ${cla.pendCadastrosMembros} ${cla.pendCadastrosMembros === 1 ? "cadastro" : "cadastros"} pendentes)`, `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-aprovar-entregas">Abrir fila</button>`)}
+    ${item("dom-meta", estado.metas ? `Meta da semana conferida: ${RECURSOS.map(r => `${r.emoji} ${estado.metas[r.chave]}`).join(" · ")} por dia` : "Definir a meta diária da semana", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Metas</button>`)}
+    ${item("dom-eventos", eventosSemana.length ? `Dias de evento da semana marcados: ${eventosSemana.map(d => formatarDataCurta(d.data)).join(", ")}` : "Marcar dias de evento da semana, se houver", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Dias sem farm</button>`)}
+    ${item("dom-texto", "Colar o texto de abertura no grupo", `<button type="button" class="btn btn-mini btn-primario" data-copiar-abertura="1">Copiar abertura</button>`)}`;
+  const grupoSabado = `
+    <h3 class="subtitulo-secao">🌙 Fechamento de sábado${diaSemana === 6 ? " — hoje" : ""}</h3>
+    ${item("sab-pendencias", `Decidir todas as entregas pendentes (${cla.pendEntregas} na fila) — o dia conta pela data da entrega`, `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-aprovar-entregas">Abrir fila</button>`)}
+    ${item("sab-cobranca", `Última cobrança de quem travou (${cla.travando} travando o fechamento)`, `<button type="button" class="btn btn-mini btn-secundario" data-copiar-cobranca-dia="1">Copiar cobrança</button>`)}
+    ${item("sab-texto", "Colar o fechamento da semana no grupo", `<button type="button" class="btn btn-mini btn-primario" data-copiar-fechamento="1">Copiar fechamento</button>`)}
+    ${item("sab-meta", "Conferir a meta sugerida pra semana que vem", `<button type="button" class="btn btn-mini btn-secundario" data-ir-painel="painel-metas">Metas</button>`)}`;
+  caixa.innerHTML = (diaSemana === 6 ? grupoSabado + grupoDomingo : grupoDomingo + grupoSabado)
+    + `<p class="dica">Marcação só nesta tela — não grava nada. Semana ${semana.textoCurto}.</p>`;
 }
 
 function renderizarTudo(admin) {
@@ -2030,24 +2338,13 @@ function renderizarTudo(admin) {
   const pendentes = estado.todosPerfis.filter(p => !p.approved && p.email_confirmado && p.tipo_acesso !== "seguidor");
   const aguardandoEmail = estado.todosPerfis.filter(p => !p.approved && !p.email_confirmado).length;
 
-  const entregasPorMembro = new Map();
-  for (const p of aprovados) entregasPorMembro.set(p.id, []);
-  for (const e of estado.todasEntregas) {
-    if (entregasPorMembro.has(e.user_id)) entregasPorMembro.get(e.user_id).push(e);
-  }
-
-  // Quem farma são os membros; o Comando recebe e aprova.
-  const membrosFarm = aprovados.filter(p => p.role !== "admin" && p.tipo_acesso !== "seguidor");
-  const linhasMembros = membrosFarm.map(p => {
-    const resumo = resumoDiasMembro(entregasPorMembro.get(p.id) || [], estado.metas, semanaAtual());
-    const prog = progressoDe(resumo.hoje, estado.metas);
-    return { perfil: p, total: resumo.hoje, totalSemana: resumo.totalSemana, prog, diasFechados: resumo.diasFechados, diasFarmDecorridos: resumo.diasFarmDecorridos };
-  });
-
-  const totalCla = somarEntregas(estado.todasEntregas);
-  const completos = linhasMembros.filter(l => l.prog.status === "completo").length;
-  const totalDiasFechados = linhasMembros.reduce((s, l) => s + l.diasFechados, 0);
-
+  // Números do dia vêm da fonte única (calcularClaHoje) — mesmos do bento e dos badges.
+  const cla = calcularClaHoje();
+  const membrosFarm = cla.membrosFarm;
+  const linhasMembros = cla.membros;
+  const totalCla = cla.totalCla;
+  const completos = cla.completos;
+  const totalDiasFechados = cla.totalDiasFechados;
   const entregasPendentes = estado.todasEntregas.filter(e => statusEntrega(e) === "pendente");
 
   // Total recebido por líder (só entregas aprovadas)
@@ -2061,66 +2358,35 @@ function renderizarTudo(admin) {
 
   renderizarPendenciasComando();
   renderizarLideranca();
+  // Números da semana = consulta pura: herói fecha/trava, totais recolhidos.
   el("resumo-cla").innerHTML = `
-    <div class="resumo-numeros">
-      ${RECURSOS.map(r => `
-        <div class="resumo-numero">
-          <span class="valor">${totalCla[r.chave]}</span>
-          <span class="legenda">${r.svg} ${r.rotulo} na semana</span>
-        </div>`).join("")}
-    </div>
     <p class="resumo-membros">
-      <strong>${completos}</strong> de <strong>${membrosFarm.length}</strong> membros fecharam a meta de hoje. Na semana, o clã soma <strong>${totalDiasFechados}</strong> dias fechados.
+      <strong>${completos}</strong> de <strong>${membrosFarm.length}</strong> membros fecharam a meta de hoje · <strong>${cla.travando}</strong> travando o fechamento. Na semana, o clã soma <strong>${totalDiasFechados}</strong> dias fechados.
       <br>👀 <strong>${seguidores.length}</strong> ${seguidores.length === 1 ? "seguidor" : "seguidores"} acompanhando o clã.
-      ${entregasPendentes.length ? `<br>⏳ <strong>${entregasPendentes.length}</strong> ${entregasPendentes.length === 1 ? "entrega" : "entregas"} aguardando sua aprovação (aba Aprovar entregas).` : ""}
+      ${cla.pendEntregas ? `<br>⏳ <strong>${cla.pendEntregas}</strong> ${cla.pendEntregas === 1 ? "entrega" : "entregas"} na fila de decisões.` : ""}
       ${pendentes.length ? `<br>⏳ <strong>${pendentes.length}</strong> ${pendentes.length === 1 ? "cadastro" : "cadastros"} aguardando aprovação.` : ""}
       ${estado.metas ? "" : `<br>⚠️ A meta diária desta semana ainda não foi definida.${temPermissao("farm_metas") ? ` <button type="button" class="btn btn-mini btn-primario" data-ir-painel="painel-metas">Definir metas</button>${estado.metasAnteriores ? ` <button type="button" class="btn btn-mini btn-secundario" data-repetir-meta="1">Repetir meta diária da semana passada</button>` : ""}` : ""}`}
     </p>
-    ${porLider.size ? `
-    <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
-    <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
-      const t = somarEntregas(lista);
-      return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
-        <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${t.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${t.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${t.madeira}</span></div></li>`;
-    }).join("")}</ul>` : ""}`;
+    <details class="resumo-totais">
+      <summary>Totais da semana</summary>
+      <div class="resumo-numeros">
+        ${RECURSOS.map(r => `
+          <div class="resumo-numero">
+            <span class="valor">${totalCla[r.chave]}</span>
+            <span class="legenda">${r.svg} ${r.rotulo} na semana</span>
+          </div>`).join("")}
+      </div>
+      ${porLider.size ? `
+      <h3 class="subtitulo-secao">Recebido pelo Comando (aprovado)</h3>
+      <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
+        const t = somarEntregas(lista);
+        return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
+          <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${t.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${t.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${t.madeira}</span></div></li>`;
+      }).join("")}</ul>` : ""}
+    </details>`;
 
-  // Entregas aguardando aprovação
-  const nomePorIdPend = new Map(estado.todosPerfis.map(p => [p.id, p.display_name]));
-  el("lista-entregas-pendentes").innerHTML = entregasPendentes.length
-    ? `<ul class="lista">${entregasPendentes.map(e => `
-        <li>
-          <div>
-            <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span><br>
-            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
-          </div>
-          <div class="acoes">
-            ${e.user_id === estado.usuario.id && !admin
-              ? `<button type="button" class="btn btn-mini btn-secundario" disabled title="Você não decide a própria entrega">Aguardando outro Comando</button>`
-              : `<button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
-            <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>`}
-          </div>
-        </li>`).join("")}</ul>`
-    : `<p class="vazio">Nenhuma entrega aguardando aprovação. 🎉</p>`;
-
-  const antigas = estado.pendentesAntigas || [];
-  el("bloco-entregas-antigas")?.classList.toggle("oculto", !antigas.length);
-  el("lista-entregas-antigas").innerHTML = antigas.length
-    ? `<ul class="lista">${antigas.map(e => `
-        <li>
-          <div>
-            <span class="quem">${escapar(nomePorIdPend.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> <span class="status status-andamento">semana de ${rotuloSemanaDe(e.created_at)}</span><br>
-            <span class="quando">${formatarDataHora(e.created_at)}${e.lider ? rotuloComando(e) : " · sem Comando informado"}</span>
-          </div>
-          <div class="acoes">
-            ${e.user_id === estado.usuario.id && !admin
-              ? `<button type="button" class="btn btn-mini btn-secundario" disabled>Aguardando outro Comando</button>`
-              : `<button type="button" class="btn btn-mini btn-aprovar" data-aprovar-entrega="${e.id}">Aprovar</button>
-            <button type="button" class="btn btn-mini btn-reprovar" data-rejeitar-entrega="${e.id}">Rejeitar</button>`}
-          </div>
-        </li>`).join("")}</ul>`
-    : "";
+  // Fila única de decisões (entregas + cadastros, ordem congelada na sessão)
+  renderizarFila();
 
   // Líderes cadastrados
   el("lista-lideres").innerHTML = estado.lideres.length
@@ -3411,7 +3677,7 @@ document.addEventListener("change", async (ev) => {
 // Botões dinâmicos (aprovar/reprovar/remover/excluir)
 document.addEventListener("click", async (ev) => {
   if (!sb) return;
-  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-mostrar-codigo],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-tentar-semana],[data-copiar-convite],[data-vincular-oficial],[data-copiar-cobranca-lideranca],[data-copiar-reconhecimento],[data-usar-meta-sugerida],[data-copiar-lembrete-id],[data-copiar-fechamento]");
+  const alvo = ev.target.closest("[data-aprovar],[data-reprovar],[data-remover-acesso],[data-excluir-entrega],[data-editar-entrega],[data-aprovar-entrega],[data-rejeitar-entrega],[data-excluir-lider],[data-editar-registro],[data-excluir-registro],[data-editar-patente],[data-alternar-patente],[data-excluir-patente],[data-tornar-membro],[data-remover-seguidor],[data-mostrar-codigo],[data-copiar-codigo],[data-alternar-codigo],[data-excluir-codigo],[data-carteirinha],[data-compartilhar-carteirinha],[data-excluir-dia-sem-farm],[data-salvar-id-oxide],[data-pedir-ajuda-id],[data-ir-painel],[data-ver-pendencias],[data-repetir-meta],[data-tentar-ranking],[data-tentar-semana],[data-copiar-convite],[data-vincular-oficial],[data-copiar-cobranca-lideranca],[data-copiar-reconhecimento],[data-usar-meta-sugerida],[data-copiar-lembrete-id],[data-copiar-fechamento],[data-desfazer-aprovacao],[data-atualizar-fila],[data-copiar-abertura],[data-copiar-resumo-dia],[data-copiar-cobranca-dia]");
   if (!alvo) return;
 
   if (alvo.dataset.salvarIdOxide) {
@@ -3539,6 +3805,13 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     alvo.textContent = "Fechamento copiado ✓";
     return;
   }
+  if (alvo.dataset.copiarAbertura) {
+    await copiarComPrevia(textoAberturaDomingo(), "ok-lideranca", "Abertura copiada! Cola no grupo. 🌅");
+    alvo.textContent = "Abertura copiada ✓";
+    return;
+  }
+  if (alvo.dataset.copiarResumoDia) { el("btn-copiar-resumo")?.click(); return; }
+  if (alvo.dataset.copiarCobrancaDia) { el("btn-copiar-cobranca")?.click(); return; }
   if (alvo.dataset.vincularOficial) {
     const lider = estado.lideres.find(l => String(l.id) === alvo.dataset.vincularOficial);
     const perfil = lider ? perfilDoOficial(lider) : null;
@@ -3621,8 +3894,10 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     return;
   }
   if (alvo.dataset.aprovar) {
+    estado.filaAncora = proximaChaveFila(`c:${alvo.dataset.aprovar}`);
     alvo.disabled = true;
-    const selPatente = document.querySelector(`[data-patente-aprovacao="${alvo.dataset.aprovar}"]`);
+    const selPatente = alvo.closest("li")?.querySelector(`[data-patente-aprovacao="${alvo.dataset.aprovar}"]`)
+      || document.querySelector(`[data-patente-aprovacao="${alvo.dataset.aprovar}"]`);
     const patenteId = selPatente?.value || estado.patentes.find(p => p.nome === "SOLDADO")?.id || null;
     const patente = patentePorId(patenteId);
     try {
@@ -3714,12 +3989,36 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     return;
   }
 
+  if (alvo.dataset.atualizarFila) {
+    estado.filaOrdem = null;
+    estado.filaNovos = 0;
+    renderizarFila();
+    return;
+  }
+  if (alvo.dataset.desfazerAprovacao) {
+    const idDesfazer = String(alvo.dataset.desfazerAprovacao);
+    const graca = estado.aprovacoesGraca.get(idDesfazer);
+    if (graca) { clearTimeout(graca.timer); estado.aprovacoesGraca.delete(idDesfazer); }
+    renderizarFila();
+    mostrarAviso("Aprovação desfeita — a entrega continua pendente.");
+    return;
+  }
   if (alvo.dataset.aprovarEntrega) {
-    alvo.disabled = true;
-    try {
-      await executar(sb.from("deliveries").update({ status: "aprovada" }).eq("id", alvo.dataset.aprovarEntrega).select(), "Aprovar entrega");
-    } catch (erro) { avisarErro(erro, "Aprovar entrega"); alvo.disabled = false; return; }
-    await carregarTudo();
+    // Aprovar em 1 toque + Desfazer: a gravação espera a janela de graça.
+    // Desfazer cancela antes de gravar (não reverte no banco — seguro).
+    const idAprovar = String(alvo.dataset.aprovarEntrega);
+    if (estado.aprovacoesGraca.has(idAprovar)) return;
+    const timer = setTimeout(async () => {
+      estado.aprovacoesGraca.delete(idAprovar);
+      estado.filaAncora = proximaChaveFila(`e:${idAprovar}`);
+      try {
+        await executar(sb.from("deliveries").update({ status: "aprovada" }).eq("id", idAprovar).select(), "Aprovar entrega");
+      } catch (erro) { avisarErro(erro, "Aprovar entrega"); renderizarFila(); return; }
+      await carregarTudo();
+    }, GRACA_APROVACAO_MS);
+    estado.aprovacoesGraca.set(idAprovar, { timer });
+    renderizarFila();
+    return;
   }
 
   if (alvo.dataset.rejeitarEntrega) {
@@ -3727,6 +4026,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     const dono = entrega ? estado.todosPerfis.find(p => p.id === entrega.user_id)?.display_name : null;
     const valores = entrega ? ` (⛽ ${entrega.gasolina} · 🧪 ${entrega.sulfur} · 🪵 ${entrega.madeira})` : "";
     if (!confirm(`Rejeitar a entrega de ${dono || "este membro"}${valores}? Ela não vai contar pra meta.`)) return;
+    estado.filaAncora = proximaChaveFila(`e:${alvo.dataset.rejeitarEntrega}`);
     alvo.disabled = true;
     try {
       await executar(sb.from("deliveries").update({ status: "rejeitada" }).eq("id", alvo.dataset.rejeitarEntrega).select(), "Rejeitar entrega");

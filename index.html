@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="DEAD FARM">
-<link rel="stylesheet" href="styles.css?v=57">
+<link rel="stylesheet" href="styles.css?v=58">
 </head>
 <body class="login-ativo">
 
@@ -243,6 +243,7 @@
       <div id="card-falta-id"></div>
       <div id="bento-semana"></div>
       <div id="faixa-semana"></div>
+      <div id="pendencias-hoje"></div>
       <div class="cartao cartao-destaque">
         <h2>Ranking de hoje</h2>
         <p class="dica">A meta zera à meia-noite. Só conta entrega aprovada pelo Comando; os dias fechados mostram a constância na semana.</p>
@@ -332,17 +333,16 @@
     <!-- Admin: resumo -->
     <div id="painel-resumo" class="painel oculto">
       <div class="cartao">
-        <h2>Resumo do clã</h2>
-        <div id="pendencias-comando"></div>
+        <h2>Números da semana</h2>
         <div id="resumo-cla"></div>
         <button id="btn-copiar-resumo" class="btn btn-secundario btn-grande" type="button">📋 Copiar resumo pro Discord</button>
         <button id="btn-copiar-cobranca" class="btn btn-secundario btn-grande" type="button">📲 Copiar cobrança pro WhatsApp</button>
         <p class="msg-ok" id="ok-copiar" role="status"></p>
       </div>
-      <div class="cartao cartao-discreto">
-        <h2>Membros</h2>
+      <details class="cartao cartao-discreto">
+        <summary><h2>Membros — detalhe</h2></summary>
         <div id="tabela-membros"></div>
-      </div>
+      </details>
     </div>
 
     <!-- Liderança: sugestões pra quem comanda (só admin/gestão) -->
@@ -350,24 +350,29 @@
       <div class="cartao cartao-discreto">
         <h2>Liderança</h2>
         <p class="dica">Aqui o site só <strong>sugere</strong>: ritmo, cobrança e meta. Quem decide é a liderança — nada muda sozinho.</p>
+        <div id="pendencias-comando"></div>
         <p class="msg-ok" id="ok-lideranca" role="status"></p>
       </div>
       <div class="cartao">
-        <h2>Ritmo de hoje</h2>
+        <h2>Quem decide hoje</h2>
         <div id="lideranca-ritmo"></div>
       </div>
-      <div class="cartao">
-        <h2>Quem precisa de empurrão</h2>
+      <div class="cartao cartao-discreto">
+        <h2>Textos do dia</h2>
         <div id="lideranca-empurrao"></div>
       </div>
       <div class="cartao">
-        <h2>Meta diária sugerida — próxima semana</h2>
+        <h2>Checklist da semana</h2>
+        <div id="lideranca-checklist"></div>
+      </div>
+      <details class="cartao cartao-discreto">
+        <summary><h2>Meta diária sugerida — próxima semana</h2></summary>
         <div id="lideranca-meta"></div>
-      </div>
-      <div class="cartao cartao-discreto">
-        <h2>Outras sugestões</h2>
+      </details>
+      <details class="cartao cartao-discreto">
+        <summary><h2>Outras sugestões</h2></summary>
         <div id="lideranca-sugestoes"></div>
-      </div>
+      </details>
     </div>
 
     <!-- Admin: aprovações -->
@@ -450,13 +455,13 @@
     <!-- Admin: aprovar entregas -->
     <div id="painel-aprovar-entregas" class="painel oculto">
       <div class="cartao">
-        <h2>Entregas pendentes</h2>
-        <p class="dica">Confere se a entrega aconteceu e aprova. Só aprovada conta pra meta do dia da entrega.</p>
+        <h2>Fila de decisões</h2>
+        <p class="dica">Quem bloqueia o dia vem primeiro. Aprovar tem Desfazer por alguns segundos. Só aprovada conta pra meta do dia da entrega.</p>
         <div id="lista-entregas-pendentes"></div>
-        <div id="bloco-entregas-antigas" class="oculto">
-          <h3 class="subtitulo-secao">Pendentes de semanas anteriores</h3>
-          <div id="lista-entregas-antigas"></div>
-        </div>
+        <details class="aprovadas-hoje">
+          <summary id="aprovadas-hoje-resumo">Aprovadas de hoje (0)</summary>
+          <div id="aprovadas-hoje"></div>
+        </details>
       </div>
     </div>
 
@@ -540,6 +545,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=57"></script>
+<script src="app.js?v=58"></script>
 </body>
 </html>

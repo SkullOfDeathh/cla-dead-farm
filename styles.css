@@ -1634,3 +1634,39 @@ details.cartao > summary + * { margin-top: var(--esp-2); }
   .faixa-marca { font-size: 0.92rem; }
   .falta-hoje-numeros { font-size: 1.02rem; }
 }
+
+/* ---------- v58: fila única, checklist, pendências no Hoje ---------- */
+.fila-aviso {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2);
+  background: var(--vermelho-fundo); border: 1px solid var(--borda-vermelha);
+  border-radius: var(--raio); padding: var(--esp-3); margin-bottom: var(--esp-3);
+  font-size: var(--fonte-m); color: var(--texto);
+}
+.fila-item { scroll-margin-top: 90px; }
+.fila-bloqueando { border-left: 3px solid var(--vermelho-vivo); }
+.fila-graca { opacity: 0.85; border-left: 3px solid var(--verde); }
+.fila-contexto { color: var(--texto); font-weight: 600; font-size: var(--fonte-m); }
+.aprovadas-hoje { margin-top: var(--esp-3); }
+.aprovadas-hoje summary { cursor: pointer; color: var(--texto-fraco); font-weight: 600; padding: var(--esp-2) 0; }
+.pendencias-hoje .pendencia-item { width: 100%; text-align: left; }
+.pend-hoje-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lideranca-acao { margin-top: var(--esp-2); }
+.barra-copias { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.checklist-item {
+  display: flex; align-items: center; gap: var(--esp-2);
+  padding: var(--esp-2) 0; border-bottom: 1px solid var(--superficie-3);
+  font-size: var(--fonte-m); color: var(--texto); cursor: pointer;
+}
+.checklist-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.checklist-item input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: var(--vermelho); }
+.checklist-item:has(input:checked) span { color: var(--texto-fraco); text-decoration: line-through; }
+details.cartao > summary { cursor: pointer; list-style: none; }
+details.cartao > summary h2 { display: inline; }
+.resumo-totais { margin-top: var(--esp-3); }
+.resumo-totais summary { cursor: pointer; color: var(--texto-fraco); font-weight: 600; padding: var(--esp-2) 0; }
+@media (max-width: 420px) {
+  .checklist-item { flex-wrap: wrap; }
+  .checklist-item .btn { margin-left: 28px; }
+  .fila-aviso .btn { width: 100%; }
+  .barra-copias .btn { flex: 1 1 100%; }
+}

@@ -62,6 +62,9 @@ durante uma edição em andamento. Origens de edição válidas: `painel-histori
 
 ## Changelog
 
+- **v58 (2026-12-19):** Pacote 4 do painel de abas — cálculo único "clã hoje" (`calcularClaHoje()`): bento, badges, pendências, Resumo e Liderança leem os mesmos números (fecharam/travando/falta idênticos aos de antes).
+- **v58:** fila única de decisões em Entregas pendentes — bloqueando hoje primeiro, ordem congelada na sessão (item novo entra no fim com aviso), cartão com contexto ("com esta, fecha hoje ✓", observação, idade), scroll ancorado, aprovar em 1 toque com Desfazer (janela de graça de 5s antes de gravar), cadastros na mesma fila, aprovadas de hoje recolhidas; Hoje do admin ganha bloco compacto de pendências (atalho, sem aprovar inline).
+- **v58:** Liderança vira lista única por risco com ação no rodapé do bloco + barra de cópias do dia com prévia + meta sugerida com evidência (mediana/taxa) + checklist Abertura de domingo/Fechamento de sábado (marcação só na tela); Números da semana vira consulta pura (totais e tabela recolhidos, pendências do Comando mudaram pra Liderança).
 - **v57 (2026-12-19):** Pacote 3 do painel de abas — herói "Falta hoje" único (helper `faltaEntregar()`): falta confirmada + projeção com pendente, relógio só a partir das 19h, aviso de rejeição visível; mesmo bloco no Hoje e no Registrar.
 - **v57:** Registrar enxuto — detalhe de hoje e últimas entregas em `<details>`; pós-envio com selo "⏳ Aguardando aprovação — ainda não contou" + "Corrigir esta entrega"/"Ver minhas entregas"; aprovada sem botão Editar ("Aprovada — pra corrigir, chama um oficial"); botão "Enviar entrega" com subtexto.
 - **v57:** faixa da semana no Hoje (7 dias, 5 estados, dia passado tocável com detalhe) + botão "Ver semanas anteriores"; Minhas entregas com resumo coerente com o herói.
