@@ -1080,6 +1080,7 @@ async function carregarTudo() {
 
     const admin = estado.perfil.role === "admin";
     estado.metas = await carregarMetas(semana);
+    atualizarLinhaContexto(semana); // a meta só chega aqui; antes a linha ficava "Sem meta definida"
     estado.diasSemFarm = await carregarDiasSemFarm();
     const { data: lideres, error: erroLideres } = await sb
       .from("lideres")
