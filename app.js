@@ -12,6 +12,31 @@ function definirSecaoAtual(texto) {
   alvo.classList.toggle("secao-editando", texto === "Editar entrega");
 }
 
+// Confirmação no visual do app (o confirm() nativo aparece com a cara do
+// navegador e quebra o app instalado). Devolve true/false como o confirm().
+function confirmarNoApp(mensagem, { confirmar = "Confirmar", cancelar = "Cancelar" } = {}) {
+  return new Promise((resolver) => {
+    const caixa = document.createElement("dialog");
+    caixa.className = "caixa-confirmar";
+    caixa.innerHTML = `<p class="caixa-confirmar-texto"></p>
+      <div class="caixa-confirmar-acoes">
+        <button type="button" class="btn btn-secundario" value="nao"></button>
+        <button type="button" class="btn btn-primario" value="sim"></button>
+      </div>`;
+    caixa.querySelector(".caixa-confirmar-texto").textContent = mensagem;
+    const [btnNao, btnSim] = caixa.querySelectorAll("button");
+    btnNao.textContent = cancelar;
+    btnSim.textContent = confirmar;
+    let resposta = false;
+    btnNao.addEventListener("click", () => { resposta = false; caixa.close(); });
+    btnSim.addEventListener("click", () => { resposta = true; caixa.close(); });
+    caixa.addEventListener("close", () => { caixa.remove(); resolver(resposta); });
+    document.body.appendChild(caixa);
+    if (typeof caixa.showModal === "function") { caixa.showModal(); btnSim.focus(); }
+    else { caixa.remove(); resolver(window.confirm(mensagem)); }
+  });
+}
+
 function patentePorId(id) {
   return estado.patentes.find(p => p.id === id) || null;
 }
@@ -69,9 +94,9 @@ function rotuloComando(e) {
 }
 
 const RECURSOS = [
-  { chave: "gasolina", rotulo: "Gasolina", emoji: "⛽", svg: '<img class="icone-recurso" src="icone-gasolina.png" alt="" aria-hidden="true">' },
-  { chave: "sulfur",   rotulo: "Sulfur",   emoji: "🧪", svg: '<img class="icone-recurso" src="icone-sulfur.png" alt="" aria-hidden="true">' },
-  { chave: "madeira",  rotulo: "Madeira",  emoji: "🪵", svg: '<img class="icone-recurso" src="icone-madeira.png" alt="" aria-hidden="true">' }
+  { chave: "gasolina", rotulo: "Gasolina", emoji: "⛽", svg: '<img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt="" aria-hidden="true">' },
+  { chave: "sulfur",   rotulo: "Sulfur",   emoji: "🧪", svg: '<img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt="" aria-hidden="true">' },
+  { chave: "madeira",  rotulo: "Madeira",  emoji: "🪵", svg: '<img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt="" aria-hidden="true">' }
 ];
 
 const configurado =
@@ -1023,7 +1048,19 @@ async function carregarPendentesAntigas(semana) {
   return data || [];
 }
 
+// Um carregamento por vez. Quem pedir durante um carregamento espera ele
+// terminar e ganha uma única recarga no fim (dados sempre frescos, sem duplicar).
+let carregamentoAtual = null;
+let recarregarAoTerminar = false;
 async function carregarTudo() {
+  if (carregamentoAtual) { recarregarAoTerminar = true; return carregamentoAtual; }
+  carregamentoAtual = (async () => {
+    do { recarregarAoTerminar = false; await carregarTudoAgora(); } while (recarregarAoTerminar);
+  })();
+  try { return await carregamentoAtual; } finally { carregamentoAtual = null; }
+}
+
+async function carregarTudoAgora() {
   if (!sb || !estado.usuario) return;
   const rolagemAnterior = window.scrollY;
   const jaEstavaNoApp = !el("tela-app").classList.contains("oculto");
@@ -1079,21 +1116,21 @@ async function carregarTudo() {
     }
 
     const admin = estado.perfil.role === "admin";
-    estado.metas = await carregarMetas(semana);
-    atualizarLinhaContexto(semana); // a meta só chega aqui; antes a linha ficava "Sem meta definida"
-    estado.diasSemFarm = await carregarDiasSemFarm();
-    const { data: lideres, error: erroLideres } = await sb
-      .from("lideres")
-      .select("*")
-      .order("nome", { ascending: true });
-    if (erroLideres) throw erroLideres;
-    estado.lideres = lideres || [];
-    const [{ data: patentes, error: erroPatentes }, registros, { data: permissoes, error: erroPermissoes }, { data: matriz, error: erroMatriz }] = await Promise.all([
+    // Tudo que não depende de permissão sai junto (antes era um de cada vez).
+    const [metas, diasSemFarm, { data: lideres, error: erroLideres }, { data: patentes, error: erroPatentes }, registros, { data: permissoes, error: erroPermissoes }, { data: matriz, error: erroMatriz }] = await Promise.all([
+      carregarMetas(semana),
+      carregarDiasSemFarm(),
+      sb.from("lideres").select("*").order("nome", { ascending: true }),
       sb.from("patentes").select("*").order("ordem", { ascending: true }),
       carregarRegistros(),
       sb.from("permissoes").select("*"),
       sb.from("patente_permissoes").select("*")
     ]);
+    estado.metas = metas;
+    atualizarLinhaContexto(semana); // a meta só chega aqui; antes a linha ficava "Sem meta definida"
+    estado.diasSemFarm = diasSemFarm;
+    if (erroLideres) throw erroLideres;
+    estado.lideres = lideres || [];
     if (erroPatentes) throw erroPatentes;
     if (erroPermissoes) throw erroPermissoes;
     if (erroMatriz) throw erroMatriz;
@@ -1102,51 +1139,54 @@ async function carregarTudo() {
     estado.permissoesCatalogo = permissoes || [];
     estado.patentePermissoes = matriz || [];
     recalcularMinhasPermissoes();
-    if (admin || temPermissao("membros_gerenciar")) {
-      const { data: codigosEntrada, error: erroCodigos } = await sb.from("codigos_entrada").select("*").order("created_at", { ascending: false });
-      if (erroCodigos) { console.error(erroCodigos); mostrarBannerDados("Não consegui atualizar os códigos de entrada"); }
-      else estado.codigosEntrada = codigosEntrada || [];
-    } else {
+    const podeVerCodigos = admin || temPermissao("membros_gerenciar");
+    const podeLerPerfis = admin || temAlgumaPermissao(["membros_gerenciar", "aprovacoes_membros", "relatorios_ver", "farm_aprovar_entregas", "membros_patentes"]);
+    const podeLerTodasEntregas = admin || temAlgumaPermissao(["farm_aprovar_entregas", "relatorios_ver"]);
+    // Códigos, perfis e entregas também saem juntos.
+    const [resCodigos, resPerfis, entregas] = await Promise.all([
+      podeVerCodigos ? sb.from("codigos_entrada").select("*").order("created_at", { ascending: false }) : null,
+      podeLerPerfis ? sb.from("profiles").select("*").order("display_name", { ascending: true }) : null,
+      carregarEntregas(semana, podeLerTodasEntregas)
+    ]);
+    if (!podeVerCodigos) {
       estado.codigosEntrada = [];
+    } else if (resCodigos.error) {
+      console.error(resCodigos.error); mostrarBannerDados("Não consegui atualizar os códigos de entrada");
+    } else {
+      estado.codigosEntrada = resCodigos.data || [];
     }
     el("texto-usuario").textContent = estado.perfil.tipo_acesso === "seguidor"
       ? `${estado.perfil.display_name} · Seguidor`
       : admin
         ? `${estado.perfil.display_name} · Conta geral (admin)`
         : [codigoMembro(estado.perfil), estado.perfil.display_name, nomePatente(estado.perfil)].filter(Boolean).join(" · ");
-    const podeLerPerfis = admin || temAlgumaPermissao(["membros_gerenciar", "aprovacoes_membros", "relatorios_ver", "farm_aprovar_entregas", "membros_patentes"]);
-    const podeLerTodasEntregas = admin || temAlgumaPermissao(["farm_aprovar_entregas", "relatorios_ver"]);
     if (podeLerPerfis) {
-      const { data: perfis, error } = await sb
-        .from("profiles")
-        .select("*")
-        .order("display_name", { ascending: true });
-      if (error) throw error;
-      estado.todosPerfis = perfis || [];
+      if (resPerfis.error) throw resPerfis.error;
+      estado.todosPerfis = resPerfis.data || [];
     } else {
       estado.todosPerfis = [];
     }
     if (podeLerTodasEntregas) {
-      estado.todasEntregas = await carregarEntregas(semana, true);
+      estado.todasEntregas = entregas;
       estado.minhasEntregas = estado.todasEntregas.filter(e => e.user_id === estado.usuario.id);
     } else {
       estado.todasEntregas = [];
-      estado.minhasEntregas = await carregarEntregas(semana, false);
+      estado.minhasEntregas = entregas;
     }
 
     // Ranking de hoje + dias fechados (sem expor entregas individuais)
-    try {
-      await carregarRankingDias(semana);
-      estado.rankingErro = false;
-      esconderBannerDados();
-    } catch (erroRanking) {
-      console.error(erroRanking);
-      estado.rankingErro = true;
-      mostrarBannerDados("Não consegui atualizar o ranking");
-    }
-    estado.metasAnteriores = await carregarMetasAnteriores(semana);
-    estado.pendentesAntigas = await carregarPendentesAntigas(semana);
-    await carregarLideranca(semana);
+    const rankingOk = carregarRankingDias(semana).then(() => true, (erroRanking) => { console.error(erroRanking); return false; });
+    const [okRanking, metasAnteriores, pendentesAntigas] = await Promise.all([
+      rankingOk,
+      carregarMetasAnteriores(semana),
+      carregarPendentesAntigas(semana),
+      carregarLideranca(semana)
+    ]);
+    estado.rankingErro = !okRanking;
+    if (okRanking) esconderBannerDados();
+    else mostrarBannerDados("Não consegui atualizar o ranking");
+    estado.metasAnteriores = metasAnteriores;
+    estado.pendentesAntigas = pendentesAntigas;
 
     montarAbas(admin);
     renderizarComPreservacao(admin);
@@ -1601,7 +1641,7 @@ function renderizarTodasEntregas() {
         <li>
           <div>
             <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
-            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+            <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
             <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}</span>
           </div>
           ${podeEditar ? `<div class="acoes">
@@ -2395,7 +2435,7 @@ function renderizarTudo(admin) {
       ? `<p class="vazio">🎉 Hoje é dia de evento — a meta de hoje não é obrigatória.</p>` + htmlEntregueSimples(meuTotal)
       : htmlProgresso(meuTotal, estado.metas, meuPendente)) +
     (temPendente
-      ? `<p class="dica">⏳ Aguardando aprovação do Comando: <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${meuPendente.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${meuPendente.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${meuPendente.madeira} (ainda não conta pra meta de hoje)</p>`
+      ? `<p class="dica">⏳ Aguardando aprovação do Comando: <img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> ${meuPendente.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> ${meuPendente.sulfur} · <img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> ${meuPendente.madeira} (ainda não conta pra meta de hoje)</p>`
       : "") + linhaDias;
 
   // Herói "Falta hoje" compacto no Registrar (mesmo bloco do Hoje)
@@ -2411,7 +2451,7 @@ function renderizarTudo(admin) {
       ? `<ul class="lista">${recentes.map(e => `
           <li>
             <div>
-              <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+              <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
               <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
             </div>
           </li>`).join("")}</ul>
@@ -2441,7 +2481,7 @@ function renderizarTudo(admin) {
         return `
         <li>
           <div>
-            <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+            <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
             <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}${e.observacao ? `<br>📝 ${escapar(e.observacao)}` : ""}${st === "rejeitada" ? `<br>❌ Rejeitada — não contou pra meta. Corrige e envia de novo.` : ""}</span>
           </div>
           <div class="acoes">
@@ -2508,7 +2548,7 @@ function renderizarTudo(admin) {
       <ul class="lista">${[...porLider.entries()].map(([nome, lista]) => {
         const t = somarEntregas(lista);
         return `<li><div><span class="quem">👑 ${escapar(nome)}</span><br>
-          <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${t.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${t.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${t.madeira}</span></div></li>`;
+          <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> ${t.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> ${t.sulfur} · <img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> ${t.madeira}</span></div></li>`;
       }).join("")}</ul>` : ""}
     </details>`;
 
@@ -2545,7 +2585,7 @@ function renderizarTudo(admin) {
   el("tabela-membros").innerHTML = membrosFarm.length ? `
     <div class="tabela-wrap"><table>
       <thead><tr>
-        <th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina hoje</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur hoje</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira hoje</th><th>Progresso hoje</th><th>Dias fechados</th><th>Status</th>
+        <th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> Gasolina hoje</th><th><img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> Sulfur hoje</th><th><img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> Madeira hoje</th><th>Progresso hoje</th><th>Dias fechados</th><th>Status</th>
       </tr></thead>
       <tbody>
         ${linhasMembros.map(l => `
@@ -3370,7 +3410,7 @@ function renderizarSemanaAnterior(admin) {
       <h3 class="subtitulo-secao">Minhas entregas</h3>
       ${entregas.length ? `<ul class="lista">${entregas.map(e => `
         <li><div>
-          <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+          <span class="valores"><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
           <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
         </div></li>`).join("")}</ul>`
       : `<p class="vazio">Nenhuma entrega sua nessa semana.</p>`}`;
@@ -3396,7 +3436,7 @@ function renderizarSemanaAnterior(admin) {
     </div>
     ${metaTxt}
     <div class="tabela-wrap"><table>
-      <thead><tr><th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina (semana)</th><th><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur (semana)</th><th><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira (semana)</th><th>Dias fechados</th><th>Status</th></tr></thead>
+      <thead><tr><th>Membro</th><th><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> Gasolina (semana)</th><th><img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> Sulfur (semana)</th><th><img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> Madeira (semana)</th><th>Dias fechados</th><th>Status</th></tr></thead>
       <tbody>
         ${aprovados.map(p => {
           const resumo = resumoDiasMembro(porMembro.get(p.id) || [], metas, semana);
@@ -3421,7 +3461,7 @@ function renderizarSemanaAnterior(admin) {
     ${entregas.length ? `<ul class="lista">${entregas.map(e => `
       <li><div>
         <span class="quem">${escapar(nomePorId.get(e.user_id) || "Membro")}</span>
-        <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
+        <span class="valores"> — <img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> ${e.gasolina} · <img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> ${e.sulfur} · <img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> ${e.madeira}</span> ${seloStatusEntrega(e)}<br>
         <span class="quando">${formatarDataHora(e.created_at)}${rotuloComando(e)}</span>
       </div></li>`).join("")}</ul>`
     : `<p class="vazio">Nenhuma entrega registrada nessa semana.</p>`}`;
@@ -3741,7 +3781,7 @@ async function repetirMeta() {
   if (!sb || !estado.metasAnteriores) return;
   if (!temPermissao("farm_metas")) { avisarErro(new Error("Sem permissão pra definir metas."), "Repetir meta"); return; }
   const m = estado.metasAnteriores;
-  if (!confirm(`Repetir a meta diária da semana passada (⛽ ${m.gasolina || 0} · 🧪 ${m.sulfur || 0} · 🪵 ${m.madeira || 0} por dia)?`)) return;
+  if (!await confirmarNoApp(`Repetir a meta diária da semana passada (⛽ ${m.gasolina || 0} · 🧪 ${m.sulfur || 0} · 🪵 ${m.madeira || 0} por dia)?`)) return;
   const semana = semanaAtual();
   try {
     await executar(sb.from("weekly_goals").upsert({
@@ -3809,7 +3849,7 @@ document.addEventListener("change", async (ev) => {
     const permitido = sel.checked;
     const patenteAlvo = patentePorId(patenteId);
     const rotuloPermissao = estado.permissoesCatalogo.find(p => p.chave === chave)?.rotulo || chave;
-    if (!confirm(`${permitido ? "Liberar" : "Bloquear"} "${rotuloPermissao}" pra patente ${patenteAlvo?.nome || ""}? Vale na hora pra todos dessa patente.`)) {
+    if (!await confirmarNoApp(`${permitido ? "Liberar" : "Bloquear"} "${rotuloPermissao}" pra patente ${patenteAlvo?.nome || ""}? Vale na hora pra todos dessa patente.`)) {
       sel.checked = !permitido;
       return;
     }
@@ -3844,7 +3884,7 @@ document.addEventListener("change", async (ev) => {
     const id = sel.dataset.statusRegistro;
     const registro = estado.registros.find(r => String(r.id) === id);
     const anterior = registro?.status || "";
-    if (registro && sel.value !== anterior && !confirm(`Mudar o status da ficha ${registro.codigo} (${nomeExibicaoRegistro(registro)}) de ${rotuloStatusRegistro(anterior)} pra ${rotuloStatusRegistro(sel.value)}?`)) {
+    if (registro && sel.value !== anterior && !await confirmarNoApp(`Mudar o status da ficha ${registro.codigo} (${nomeExibicaoRegistro(registro)}) de ${rotuloStatusRegistro(anterior)} pra ${rotuloStatusRegistro(sel.value)}?`)) {
       sel.value = anterior;
       return;
     }
@@ -3862,7 +3902,7 @@ document.addEventListener("change", async (ev) => {
     const novo = sel.value || null;
     const membro = estado.todosPerfis.find(p => String(p.id) === id);
     const anterior = membro?.patente_id || "";
-    if (membro && novo !== anterior && !confirm(`Mudar a patente de ${membro.display_name} pra ${patentePorId(novo)?.nome || "sem patente"}? O acesso dele muda na hora.`)) {
+    if (membro && novo !== anterior && !await confirmarNoApp(`Mudar a patente de ${membro.display_name} pra ${patentePorId(novo)?.nome || "sem patente"}? O acesso dele muda na hora.`)) {
       sel.value = anterior;
       return;
     }
@@ -3965,7 +4005,7 @@ document.addEventListener("click", async (ev) => {
     const texto = `💀 ${lider?.nome || "Oficial"}, entra no DEAD FARM, o site oficial do farm do Clã Dead: https://deadfarm.vercel.app
 Cria a conta com o código de membro: ${codigo}
 No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra sua carteirinha aparecer. Depois avisa o Comando pra aprovar.`;
-    if (!confirm(`Confere o texto antes de copiar:\n\n${texto}`)) return;
+    if (!await confirmarNoApp(`Confere o texto antes de copiar:\n\n${texto}`)) return;
     try { await navigator.clipboard.writeText(texto); } catch {
       const area = document.createElement("textarea"); area.value = texto; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
     }
@@ -4060,7 +4100,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     const seguidor = estado.todosPerfis.find(p => p.id === id);
     const patenteId = document.querySelector(`[data-patente-seguidor="${id}"]`)?.value || null;
     if (!seguidor) return;
-    if (!confirm(`Tornar ${seguidor.display_name} membro do clã? Ele recebe a patente escolhida e o próximo número oficial.`)) return;
+    if (!await confirmarNoApp(`Tornar ${seguidor.display_name} membro do clã? Ele recebe a patente escolhida e o próximo número oficial.`)) return;
     try {
       await executar(sb.from("profiles").update({ tipo_acesso: "membro", approved: true, patente_id: patenteId, convite_status: "valido" }).eq("id", id).select(), "Tornar membro");
     } catch (erro) { avisarErro(erro, "Tornar membro"); return; }
@@ -4071,7 +4111,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     const id = alvo.dataset.removerSeguidor;
     const seguidor = estado.todosPerfis.find(p => p.id === id);
     if (!seguidor) return;
-    if (!confirm(`Remover o acesso de ${seguidor.display_name}? A conta de seguidor será apagada.`)) return;
+    if (!await confirmarNoApp(`Remover o acesso de ${seguidor.display_name}? A conta de seguidor será apagada.`)) return;
     try {
       await executar(sb.from("profiles").delete().eq("id", id).select(), "Remover seguidor");
     } catch (erro) { avisarErro(erro, "Remover seguidor"); return; }
@@ -4095,7 +4135,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     if (!temPermissao("membros_gerenciar")) return;
     const codigo = estado.codigosEntrada.find(c => c.id === alvo.dataset.alternarCodigo);
     if (!codigo) return;
-    if (codigo.ativo && !confirm(`Desativar o código ${codigo.codigo}? Quem tiver esse código não entra mais como membro.`)) return;
+    if (codigo.ativo && !await confirmarNoApp(`Desativar o código ${codigo.codigo}? Quem tiver esse código não entra mais como membro.`)) return;
     try {
       await executar(sb.from("codigos_entrada").update({ ativo: !codigo.ativo }).eq("id", codigo.id).select(), "Alterar código");
     } catch (erro) { avisarErro(erro, "Alterar código"); return; }
@@ -4106,7 +4146,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     if (!temPermissao("membros_gerenciar")) return;
     const codigo = estado.codigosEntrada.find(c => c.id === alvo.dataset.excluirCodigo);
     if (!codigo) return;
-    if (!confirm(`Excluir o código ${codigo.codigo}? Quem tiver esse código não entra mais como membro.`)) return;
+    if (!await confirmarNoApp(`Excluir o código ${codigo.codigo}? Quem tiver esse código não entra mais como membro.`)) return;
     try {
       await executar(sb.from("codigos_entrada").delete().eq("id", codigo.id).select(), "Excluir código");
     } catch (erro) { avisarErro(erro, "Excluir código"); return; }
@@ -4128,7 +4168,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
 
   if (alvo.dataset.reprovar) {
     const cadastro = estado.todosPerfis.find(p => p.id === alvo.dataset.reprovar);
-    if (!confirm(`Reprovar o cadastro de ${cadastro?.display_name || "este membro"}? O perfil será excluído e a pessoa precisará se cadastrar de novo.`)) return;
+    if (!await confirmarNoApp(`Reprovar o cadastro de ${cadastro?.display_name || "este membro"}? O perfil será excluído e a pessoa precisará se cadastrar de novo.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("profiles").delete().eq("id", alvo.dataset.reprovar).select(), "Reprovar cadastro");
@@ -4138,7 +4178,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
 
   if (alvo.dataset.removerAcesso) {
     const membro = estado.todosPerfis.find(p => p.id === alvo.dataset.removerAcesso);
-    if (!confirm(`Remover o acesso de ${membro?.display_name || "este membro"}? Ele volta pra lista de aguardando aprovação.`)) return;
+    if (!await confirmarNoApp(`Remover o acesso de ${membro?.display_name || "este membro"}? Ele volta pra lista de aguardando aprovação.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("profiles").update({ approved: false }).eq("id", alvo.dataset.removerAcesso).select(), "Remover acesso");
@@ -4200,7 +4240,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
 
   if (alvo.dataset.excluirDiaSemFarm) {
     const dia = (estado.diasSemFarm || []).find(d => d.data === alvo.dataset.excluirDiaSemFarm);
-    if (!confirm(`Remover o dia de evento ${formatarDataCurta(alvo.dataset.excluirDiaSemFarm)}${dia?.motivo ? ` (${dia.motivo})` : ""}? A meta diária volta a valer nesse dia.`)) return;
+    if (!await confirmarNoApp(`Remover o dia de evento ${formatarDataCurta(alvo.dataset.excluirDiaSemFarm)}${dia?.motivo ? ` (${dia.motivo})` : ""}? A meta diária volta a valer nesse dia.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("dias_sem_farm").delete().eq("data", alvo.dataset.excluirDiaSemFarm).select(), "Remover dia de evento");
@@ -4245,7 +4285,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
     const entrega = [...estado.todasEntregas, ...(estado.pendentesAntigas || [])].find(e => String(e.id) === alvo.dataset.rejeitarEntrega);
     const dono = entrega ? estado.todosPerfis.find(p => p.id === entrega.user_id)?.display_name : null;
     const valores = entrega ? ` (⛽ ${entrega.gasolina} · 🧪 ${entrega.sulfur} · 🪵 ${entrega.madeira})` : "";
-    if (!confirm(`Rejeitar a entrega de ${dono || "este membro"}${valores}? Ela não vai contar pra meta.`)) return;
+    if (!await confirmarNoApp(`Rejeitar a entrega de ${dono || "este membro"}${valores}? Ela não vai contar pra meta.`)) return;
     estado.filaAncora = proximaChaveFila(`e:${alvo.dataset.rejeitarEntrega}`);
     alvo.disabled = true;
     try {
@@ -4262,7 +4302,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   if (alvo.dataset.excluirRegistro) {
     const registro = estado.registros.find(r => String(r.id) === alvo.dataset.excluirRegistro);
     if (!registro) return;
-    if (!confirm(`Excluir o registro ${registro.codigo} (${registro.nome})? O número ficará livre.`)) return;
+    if (!await confirmarNoApp(`Excluir o registro ${registro.codigo} (${registro.nome})? O número ficará livre.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("registros_membros").delete().eq("id", registro.id).select(), "Excluir registro");
@@ -4287,7 +4327,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   if (alvo.dataset.alternarPatente) {
     const p = patentePorId(alvo.dataset.alternarPatente);
     if (!p) return;
-    if (p.ativo && !confirm(`Desativar a patente ${p.nome}? Quem tem essa patente perde o acesso dela até reativar.`)) return;
+    if (p.ativo && !await confirmarNoApp(`Desativar a patente ${p.nome}? Quem tem essa patente perde o acesso dela até reativar.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("patentes").update({ ativo: !p.ativo }).eq("id", p.id).select(), "Alterar patente");
@@ -4298,7 +4338,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   if (alvo.dataset.excluirPatente) {
     const p = patentePorId(alvo.dataset.excluirPatente);
     if (!p) return;
-    if (!confirm(`Excluir a patente ${p.nome}? As permissões dela também serão removidas.`)) return;
+    if (!await confirmarNoApp(`Excluir a patente ${p.nome}? As permissões dela também serão removidas.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("patentes").delete().eq("id", p.id).select(), "Excluir patente");
@@ -4308,7 +4348,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
   }
   if (alvo.dataset.excluirLider) {
     const oficial = estado.lideres.find(l => String(l.id) === alvo.dataset.excluirLider);
-    if (!confirm(`Remover ${oficial?.nome || "este oficial"} de Quem recebe? As entregas já registradas pra ele continuam no histórico.`)) return;
+    if (!await confirmarNoApp(`Remover ${oficial?.nome || "este oficial"} de Quem recebe? As entregas já registradas pra ele continuam no histórico.`)) return;
     alvo.disabled = true;
     try {
       await executar(sb.from("lideres").delete().eq("id", alvo.dataset.excluirLider).select(), "Remover oficial");
@@ -4321,7 +4361,7 @@ No cadastro, preenche seu ID no Oxide (fica no seu perfil dentro do jogo) pra su
 // confere o texto exato antes de copiar.
 async function copiarComPrevia(texto, idOk, mensagem) {
   const previa = texto.length > 1400 ? texto.slice(0, 1400) + "\n…" : texto;
-  if (!confirm(`Confere o texto antes de copiar:\n\n${previa}`)) {
+  if (!await confirmarNoApp(`Confere o texto antes de copiar:\n\n${previa}`)) {
     el(idOk).textContent = "Cópia cancelada — nada foi copiado.";
     return false;
   }
@@ -4767,6 +4807,7 @@ function pararAoVivo() {
 
 // ---------- início ----------
 
+let usuarioJaCarregado = null;
 (async function iniciar() {
   if (!configurado) {
     el("aviso-config").classList.remove("oculto");
@@ -4782,11 +4823,16 @@ function pararAoVivo() {
       return;
     }
     if (!estado.usuario) {
+      usuarioJaCarregado = null;
       estado.perfil = null;
       pararAoVivo();
       mostrarTela("tela-auth");
       return;
     }
+    // INITIAL_SESSION, SIGNED_IN e TOKEN_REFRESHED chegam juntos ou de tempos em tempos
+    // para o mesmo usuário: os dados já estão carregados e o "ao vivo" mantém em dia.
+    if (["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED"].includes(evento) && usuarioJaCarregado === estado.usuario.id) return;
+    usuarioJaCarregado = estado.usuario.id;
     await carregarTudo();
   });
   const { data } = await sb.auth.getSession();
