@@ -4,6 +4,14 @@
 
 const CARGOS = ["COMANDO", "SARGENTO", "1º TENENTE", "2º TENENTE", "SUBTENENTE", "LÍDER DO ELITE", "SOLDADO ELITE", "LÍDER DO RECRUTAMENTO", "RECRUTADOR", "SOLDADO", "SOLDADO EM RECRUTAMENTO"];
 
+// Rótulo da seção atual. No celular a barra inferior já mostra a aba,
+// então o rótulo só aparece quando diz algo novo (ex.: "Editar entrega").
+function definirSecaoAtual(texto) {
+  const alvo = el("secao-atual");
+  alvo.textContent = texto;
+  alvo.classList.toggle("secao-editando", texto === "Editar entrega");
+}
+
 function patentePorId(id) {
   return estado.patentes.find(p => p.id === id) || null;
 }
@@ -1254,7 +1262,7 @@ function montarAbas(admin) {
   document.querySelectorAll(".painel").forEach(p => p.classList.add("oculto"));
   el(abaInicial).classList.remove("oculto");
   const abaAtual = abas.find(a => a.id === abaInicial);
-  el("secao-atual").textContent = estado.editandoId ? "Editar entrega" : abaAtual ? abaAtual.rotulo : "";
+  definirSecaoAtual(estado.editandoId ? "Editar entrega" : abaAtual ? abaAtual.rotulo : "");
   atualizarBadge(admin);
 }
 
@@ -1664,9 +1672,9 @@ function mostrarPainel(id) {
   });
   sincronizarBarraInferior(id);
   const aba = estado.abasAtuais.find(a => a.id === id);
-  el("secao-atual").textContent = aba
+  definirSecaoAtual(aba
     ? aba.rotulo
-    : id === "painel-registrar" ? "Editar entrega" : "";
+    : id === "painel-registrar" ? "Editar entrega" : "");
 }
 
 // Bolinha no ☰ com o total de pendências do Comando
@@ -1719,7 +1727,7 @@ function atualizarBadge(admin) {
   });
   const painelAtivo = document.querySelector(".painel:not(.oculto)")?.id || "";
   const abaAtivaObj = estado.abasAtuais.find(a => a.id === painelAtivo);
-  if (abaAtivaObj && !estado.editandoId) el("secao-atual").textContent = abaAtivaObj.rotulo;
+  if (abaAtivaObj && !estado.editandoId) definirSecaoAtual(abaAtivaObj.rotulo);
 }
 
 // ---------- menu lateral (☰) ----------
@@ -3247,7 +3255,7 @@ function renderizarRanking() {
         ${estado.metas ? `<div class="ranking-barra" role="img" aria-label="${l.prog.pct}% da meta de hoje"><span class="ranking-barra-fill status-${l.prog.status}" style="width:${Math.min(100, l.prog.pct)}%"></span></div>` : ""}
       </div>
       <div class="ranking-pct">
-        ${estado.metas ? `<span class="anel anel-mini status-${l.prog.status}" style="--pct:${Math.min(100, l.prog.pct)}" role="img" aria-label="${l.prog.pct}% da meta de hoje"><span class="anel-centro">${l.prog.pct}%</span></span><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.somaSemana}</span>`}
+        ${estado.metas ? `<span class="pct pct-${l.prog.status}">${l.prog.pct}%</span><span class="status status-${l.prog.status}">${l.prog.rotuloStatus}</span>` : `<span class="pct">${l.somaSemana}</span>`}
       </div>
     </li>`;
 
