@@ -1,8 +1,8 @@
 // DEAD FARM — service worker do PWA.
 // Estratégia: rede primeiro pra tudo (dados do Supabase nunca ficam velhos);
 // cache só como reserva offline pros arquivos do app.
-const CACHE = "deadfarm-v61";
-const ARQUIVOS = ["/", "/index.html", "/styles.css?v=61", "/app.js?v=61", "/config.js?v=2", "/logo.png", "/icon-192.png", "/icon-512.png", "/manifest.json",
+const CACHE = "deadfarm-v62";
+const ARQUIVOS = ["/", "/index.html", "/styles.css?v=62", "/app.js?v=62", "/config.js?v=2", "/logo.png", "/icon-192.png", "/icon-512.png", "/manifest.json",
   "/icone-gasolina.png",
   "/icone-sulfur.png",
   "/icone-madeira.png"];

@@ -1755,3 +1755,51 @@ details.cartao > summary h2 { display: inline; }
   .carteirinha-codigo { font-size: 1.2rem; }
   .ficha-publica-item .mini-carteirinha { flex-basis: 100%; }
 }
+
+/* ============================================================
+   v62 — refinamento visual (celular primeiro)
+   Mantém a identidade (caveira, vermelho, Rajdhani) e tira peso:
+   cabeçalho compacto, sem título repetido, ranking com mais espaço.
+   ============================================================ */
+
+/* Ranking: o % vira número (o anel repetia a barra e o selo) */
+.ranking-lista .ranking-pct .pct { font-size: 1.35rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.ranking-lista .ranking-pct .pct-nao-iniciou { color: var(--texto-fraco); }
+.ranking-lista .ranking-pct .pct-andamento { color: var(--amarelo-claro, #f5b301); }
+.ranking-lista .ranking-pct .pct-completo { color: #22c55e; }
+.ranking-lista li:first-child .ranking-pct .pct-nao-iniciou { color: var(--texto-fraco); text-shadow: none; }
+.ranking-lista .ranking-pct .status {
+  font-size: 0.72rem; white-space: normal; text-align: right; line-height: 1.25;
+  background: none; border: 0; box-shadow: none; padding: 0; border-radius: 0; text-transform: none; letter-spacing: 0;
+}
+
+@media (max-width: 900px) {
+  /* Cabeçalho: de ~120px para ~64px */
+  .topo { padding-top: calc(10px + env(safe-area-inset-top, 0px)); padding-bottom: 4px; }
+  .logo-cla { width: 44px; height: 44px; filter: drop-shadow(0 0 8px rgba(224, 30, 38, 0.4)); }
+  .marca { gap: 10px; }
+  .marca h1 { font-size: 1.2rem; margin-top: 0; letter-spacing: 0.14em; }
+  .subtitulo { display: none; }
+
+  /* Faixa da semana: uma linha de contexto, não mais um cartão */
+  .cabecalho-semana {
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--borda-fraca, var(--borda));
+    border-radius: 0;
+    box-shadow: none;
+    padding: 4px 2px 10px;
+    margin-bottom: 14px;
+  }
+  .cabecalho-semana .linha-contexto { font-size: 0.8rem; }
+  .cabecalho-semana .usuario { font-size: 0.78rem; }
+
+  /* A barra inferior já mostra a aba atual: o rótulo só aparece ao editar */
+  .secao-atual:not(.secao-editando) { display: none; }
+
+  /* Rodapé institucional não precisa aparecer dentro do app */
+  #barra-inferior:not(.oculto) ~ footer { display: none; }
+
+  /* Ranking: coluna da direita estreita, nome com mais espaço */
+  .ranking-lista .ranking-pct { min-width: 64px; max-width: 92px; gap: 4px; }
+}
