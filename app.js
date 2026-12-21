@@ -665,11 +665,52 @@ function mensagemErroAuth(erro) {
   const ml = m.toLowerCase();
   if (m.includes("Invalid login credentials")) return "E-mail ou senha incorretos. Confere e tenta de novo — ou toca em \"Esqueci minha senha\".";
   if (m.includes("User already registered")) return "Esse e-mail já tem conta — sua conta provavelmente já foi criada numa tentativa anterior. Entre com a senha que você definiu.";
-  if (m.includes("Password should be at least")) return "A senha precisa ter pelo menos 6 caracteres.";
+  if (m.includes("Password should be at least")) return "A senha precisa ter pelo menos 8 caracteres, com letras e números.";
+  if (ml.includes("weak") || ml.includes("pwned") || ml.includes("password should contain")) return "Essa senha é fraca. Use pelo menos 8 caracteres, com letras e números.";
   if (ml.includes("unable to validate email") || ml.includes("invalid format") || ml.includes("valid email") || ml.includes("email address") && ml.includes("invalid")) return "Esse e-mail não é válido. Confere se digitou certo (ex.: nome@gmail.com).";
   if (m.includes("Email not confirmed")) return "Confirme seu e-mail pelo link que enviamos e tente de novo.";
   if (ml.includes("rate limit") || ml.includes("over_email_send_rate_limit") || ml.includes("too many")) return "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.";
   return "Não deu certo agora. Confere a internet e tenta de novo.";
+}
+
+// ---------- força da senha ----------
+// O plano gratuito do Supabase não bloqueia senhas vazadas, então o próprio
+// site recusa as fracas: mínimo 8 caracteres, letras e números, nada óbvio.
+const SENHAS_COMUNS = new Set([
+  "12345678", "123456789", "1234567890", "87654321", "11111111", "00000000",
+  "password", "password1", "senha123", "senha1234", "qwerty123", "qwertyui",
+  "abc12345", "abcd1234", "a1b2c3d4", "iloveyou", "admin123", "welcome1",
+  "deadfarm", "deadfarm1", "deadfarm123", "rust1234", "brasil123", "mudar123",
+  "1q2w3e4r", "q1w2e3r4", "123mudar", "minhasenha", "teste123", "flamengo1",
+  "corinthians1", "palmeiras1", "gremio123", "batata123"
+]);
+
+function avaliarSenha(senha, extras = []) {
+  const s = senha || "";
+  const sl = s.toLowerCase();
+  if (s.length < 8) return "A senha precisa ter pelo menos 8 caracteres.";
+  if (!/[a-zA-ZÀ-ÿ]/.test(s) || !/[0-9]/.test(s)) return "Use letras e números na senha.";
+  if (SENHAS_COMUNS.has(sl)) return "Essa senha é muito comum e fácil de adivinhar. Escolha outra.";
+  if (/^(.)\1+$/.test(s) || /^(.)\1*(.)\2*$/.test(s)) return "Senha muito repetitiva. Misture mais caracteres.";
+  const seq = "abcdefghijklmnopqrstuvwxyz0123456789";
+  if (seq.includes(sl) || seq.split("").reverse().join("").includes(sl)) return "Evite sequências como abc123. Escolha outra senha.";
+  for (const x of extras) {
+    const t = (x || "").toLowerCase().split("@")[0].trim();
+    if (t.length >= 4 && sl.includes(t)) return "A senha não pode conter seu nome ou e-mail.";
+  }
+  return "";
+}
+
+// Aviso ao vivo enquanto a pessoa digita a senha nova.
+function ligarAvisoSenha(idCampo, idAviso, extras = () => []) {
+  const campo = el(idCampo), aviso = el(idAviso);
+  if (!campo || !aviso) return;
+  campo.addEventListener("input", () => {
+    if (!campo.value) { aviso.textContent = ""; aviso.className = "aviso-senha"; return; }
+    const problema = avaliarSenha(campo.value, extras());
+    aviso.textContent = problema || "Senha boa ✔";
+    aviso.className = "aviso-senha " + (problema ? "fraca" : "boa");
+  });
 }
 
 // ---------- validação de e-mail ----------
@@ -806,13 +847,17 @@ el("form-nova-senha").addEventListener("submit", async (ev) => {
   el("erro-nova-senha").textContent = "";
   el("ok-nova-senha").textContent = "";
   const senha = el("nova-senha").value;
-  if (senha.length < 6) { el("erro-nova-senha").textContent = "A senha precisa ter pelo menos 6 caracteres."; return; }
+  const problemaSenha = avaliarSenha(senha);
+  if (problemaSenha) { el("erro-nova-senha").textContent = problemaSenha; el("nova-senha").focus(); return; }
   const { error } = await sb.auth.updateUser({ password: senha });
   if (error) { el("erro-nova-senha").textContent = mensagemErroAuth(error); return; }
   el("ok-nova-senha").textContent = "Senha alterada! Entrando…";
   history.replaceState(null, "", window.location.pathname);
   await carregarTudo();
 });
+
+ligarAvisoSenha("cad-senha", "aviso-cad-senha", () => [el("cad-nome").value, el("cad-email").value]);
+ligarAvisoSenha("nova-senha", "aviso-nova-senha");
 
 // Mostrar/ocultar senha (botão de olho)
 document.querySelectorAll(".btn-olho").forEach((btn) => {
@@ -849,6 +894,8 @@ el("form-cadastro").addEventListener("submit", async (ev) => {
   const validacao = await validarEmail(el("cad-email").value);
   if (!validacao.ok) { mostrarErroEmail(el("erro-cadastro"), el("cad-email"), validacao); return; }
   const email = validacao.email;
+  const problemaSenha = avaliarSenha(senha, [nome, email]);
+  if (problemaSenha) { el("erro-cadastro").textContent = problemaSenha; el("cad-senha").focus(); return; }
   const codigoEntrada = el("cad-codigo").value.trim().toUpperCase();
   const { data, error } = await sb.auth.signUp({
     email,

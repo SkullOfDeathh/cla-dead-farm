@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="DEAD FARM">
-<link rel="stylesheet" href="styles.css?v=61">
+<link rel="stylesheet" href="styles.css?v=62">
 </head>
 <body class="login-ativo">
 
@@ -106,12 +106,13 @@
       </form>
 
       <form id="form-nova-senha" class="oculto" novalidate>
-        <p class="dica">Crie sua senha nova (mínimo 6 caracteres).</p>
+        <p class="dica">Crie sua senha nova: mínimo 8 caracteres, com letras e números.</p>
         <label for="nova-senha">Nova senha</label>
         <div class="campo-senha">
-          <input id="nova-senha" type="password" autocomplete="new-password" placeholder="Nova senha" minlength="6" required>
+          <input id="nova-senha" type="password" autocomplete="new-password" placeholder="Nova senha" minlength="8" required>
           <button class="btn-olho" type="button" data-alvo="nova-senha" aria-label="Mostrar senha">👁️</button>
         </div>
+        <p class="aviso-senha" id="aviso-nova-senha" aria-live="polite"></p>
         <button class="btn btn-primario btn-grande" type="submit">Salvar nova senha</button>
         <p class="msg-erro" id="erro-nova-senha" role="alert"></p>
         <p class="msg-ok" id="ok-nova-senha" role="status"></p>
@@ -128,11 +129,12 @@
         <label for="cad-id-oxide">Seu ID no Oxide</label>
         <input id="cad-id-oxide" type="text" autocomplete="off" placeholder="Ex.: 123456789" maxlength="40">
         <p class="dica">Fica no seu perfil dentro do jogo. Pode preencher depois em Meu registro.</p>
-        <label for="cad-senha">Senha (mínimo 6 caracteres)</label>
+        <label for="cad-senha">Senha (mínimo 8 caracteres, com letras e números)</label>
         <div class="campo-senha">
-          <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="6" required>
+          <input id="cad-senha" type="password" autocomplete="new-password" placeholder="Crie uma senha" minlength="8" required>
           <button class="btn-olho" type="button" data-alvo="cad-senha" aria-label="Mostrar senha">👁️</button>
         </div>
+        <p class="aviso-senha" id="aviso-cad-senha" aria-live="polite"></p>
         <button class="btn btn-primario btn-grande" type="submit">Criar conta</button>
         <p class="dica">Depois de criar, confirma seu e-mail. Membro aguarda o Comando aprovar; seguidor entra direto.</p>
         <p class="msg-erro" id="erro-cadastro" role="alert"></p>
@@ -567,6 +569,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>

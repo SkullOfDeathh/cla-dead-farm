@@ -411,6 +411,9 @@ select {
 .dica { color: var(--texto-fraco); font-size: 0.88rem; margin: 10px 0 0; line-height: 1.55; }
 .msg-erro, .msg-ok { margin: 10px 0 0; min-height: 1.2em; font-size: var(--fonte-m); }
 .msg-erro { color: var(--vermelho-suave); }
+.aviso-senha { margin: 6px 0 0; min-height: 1.2em; font-size: 0.85rem; color: var(--texto-fraco); }
+.aviso-senha.fraca { color: var(--vermelho-suave); }
+.aviso-senha.boa { color: #6fcf7a; }
 .msg-ok { color: var(--verde-claro); }
 .msg-erro:not(:empty), .msg-ok:not(:empty) {
   padding: 10px var(--esp-3);
