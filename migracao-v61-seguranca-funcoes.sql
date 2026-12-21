@@ -10,6 +10,8 @@
 --    descobrir nomes de membros testando códigos). Elas só são usadas
 --    por gatilhos SECURITY DEFINER, que rodam como dono e não são afetados.
 -- 3) search_path fixo nas funções que ainda não tinham.
+-- 4) Remove índice duplicado em deliveries (idx_deliveries_created era
+--    idêntico a deliveries_created_idx: created_at DESC).
 -- O que NÃO muda: is_admin, is_approved, is_membro_aprovado e
 -- tem_permissao seguem liberadas, porque as regras (RLS) dependem delas.
 -- ============================================================
@@ -38,5 +40,7 @@ alter function public.guard_delivery_pending_limit()    set search_path = public
 alter function public.guard_delivery_edit_approved()    set search_path = public;
 alter function public.guard_delivery_self_approve()     set search_path = public;
 alter function public.guard_delivery_approved_member()  set search_path = public;
+
+drop index if exists public.idx_deliveries_created;
 
 commit;
