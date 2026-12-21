@@ -12,22 +12,20 @@
 <meta property="og:image" content="capa.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='42' r='30' fill='%23e8e8e8'/%3E%3Crect x='38' y='62' width='24' height='16' rx='4' fill='%23e8e8e8'/%3E%3Ccircle cx='39' cy='44' r='7' fill='%230a0a0b'/%3E%3Ccircle cx='61' cy='44' r='7' fill='%230a0a0b'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.json">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/rajdhani-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="DEAD FARM">
-<link rel="stylesheet" href="styles.css?v=63">
+<link rel="stylesheet" href="styles.css?v=64">
 </head>
 <body class="login-ativo">
 
 <header class="topo">
   <button id="btn-menu" class="btn-menu oculto" type="button" aria-label="Abrir menu" aria-expanded="false">☰<span id="menu-badge" class="menu-badge oculto"></span></button>
   <div class="marca">
-    <img class="logo-cla" src="logo.png" alt="Caveira Skull of Death">
+    <img class="logo-cla" src="logo.png" width="255" height="264" alt="Caveira Skull of Death">
     <div>
       <h1>DEAD <span>FARM</span></h1>
       <p class="subtitulo">DF · Clã Dead — Skull of Death · <span class="oxide">Oxide Mobile</span></p>
@@ -192,15 +190,15 @@
         <form id="form-entrega" novalidate>
           <div class="recursos-form">
             <div class="campo-recurso">
-              <label for="ent-gasolina"><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina</label>
+              <label for="ent-gasolina"><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> Gasolina</label>
               <input id="ent-gasolina" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
             </div>
             <div class="campo-recurso">
-              <label for="ent-sulfur"><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur</label>
+              <label for="ent-sulfur"><img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> Sulfur</label>
               <input id="ent-sulfur" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
             </div>
             <div class="campo-recurso">
-              <label for="ent-madeira"><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira</label>
+              <label for="ent-madeira"><img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> Madeira</label>
               <input id="ent-madeira" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
             </div>
           </div>
@@ -248,7 +246,7 @@
       <div id="pendencias-hoje"></div>
       <div class="cartao cartao-destaque">
         <h2>Ranking de hoje</h2>
-        <p class="dica">A meta zera à meia-noite. Só conta entrega aprovada pelo Comando; os dias fechados mostram a constância na semana.</p>
+        <details class="como-funciona"><summary>Como funciona</summary><p class="dica">A meta zera à meia-noite. Só conta entrega aprovada pelo Comando; os dias fechados mostram a constância na semana.</p></details>
         <div id="ranking-semana"></div>
       </div>
       <details class="cartao cartao-discreto" id="semanas-passadas">
@@ -370,7 +368,7 @@
     <div id="painel-lideranca" class="painel oculto">
       <div class="cartao cartao-discreto">
         <h2>Liderança</h2>
-        <p class="dica">Aqui o site só <strong>sugere</strong>: ritmo, cobrança e meta. Quem decide é a liderança — nada muda sozinho.</p>
+        <details class="como-funciona"><summary>Como funciona</summary><p class="dica">Aqui o site só <strong>sugere</strong>: ritmo, cobrança e meta. Quem decide é a liderança — nada muda sozinho.</p></details>
         <div id="pendencias-comando"></div>
         <p class="msg-ok" id="ok-lideranca" role="status"></p>
       </div>
@@ -433,19 +431,19 @@
     <div id="painel-metas" class="painel oculto">
       <div class="cartao">
         <h2>Meta do dia (por membro)</h2>
-        <p class="dica">Vale pra cada dia da semana: a meta zera à meia-noite e o que não entregar no dia, perdeu.</p>
+        <details class="como-funciona"><summary>Como funciona</summary><p class="dica">Vale pra cada dia da semana: a meta zera à meia-noite e o que não entregar no dia, perdeu.</p></details>
         <form id="form-metas" novalidate>
           <div class="recursos-form">
             <div class="campo-recurso">
-              <label for="meta-gasolina"><img class="icone-recurso" src="icone-gasolina.png" alt=""> Gasolina</label>
+              <label for="meta-gasolina"><img class="icone-recurso" src="icone-gasolina.png" width="58" height="72" alt=""> Gasolina</label>
               <input id="meta-gasolina" type="number" inputmode="numeric" min="0" step="1" value="0">
             </div>
             <div class="campo-recurso">
-              <label for="meta-sulfur"><img class="icone-recurso" src="icone-sulfur.png" alt=""> Sulfur</label>
+              <label for="meta-sulfur"><img class="icone-recurso" src="icone-sulfur.png" width="97" height="72" alt=""> Sulfur</label>
               <input id="meta-sulfur" type="number" inputmode="numeric" min="0" step="1" value="0">
             </div>
             <div class="campo-recurso">
-              <label for="meta-madeira"><img class="icone-recurso" src="icone-madeira.png" alt=""> Madeira</label>
+              <label for="meta-madeira"><img class="icone-recurso" src="icone-madeira.png" width="70" height="72" alt=""> Madeira</label>
               <input id="meta-madeira" type="number" inputmode="numeric" min="0" step="1" value="0">
             </div>
           </div>
@@ -459,7 +457,7 @@
 
       <div class="cartao cartao-discreto">
         <h2>Dias de evento</h2>
-        <p class="dica">Marque os dias em que o clã estará em outro evento: nesses dias <strong>não há meta diária</strong>, o site avisa os membros e o dia não conta nos dias fechados.</p>
+        <details class="como-funciona"><summary>Como funciona</summary><p class="dica">Marque os dias em que o clã estará em outro evento: nesses dias <strong>não há meta diária</strong>, o site avisa os membros e o dia não conta nos dias fechados.</p></details>
         <form id="form-dia-sem-farm" novalidate>
           <label for="dia-sem-farm-data">Dia do evento</label>
           <input id="dia-sem-farm-data" type="date" required>
@@ -500,7 +498,7 @@
     <div id="painel-lideres" class="painel oculto">
       <div class="cartao">
         <h2>Quem recebe as entregas</h2>
-        <p class="dica">Cadastre o nick e a patente de cada oficial. Ao registrar uma entrega, o membro escolhe quem recebeu.</p>
+        <details class="como-funciona"><summary>Como funciona</summary><p class="dica">Cadastre o nick e a patente de cada oficial. Ao registrar uma entrega, o membro escolhe quem recebeu.</p></details>
         <form id="form-lider" novalidate>
           <label for="novo-lider">Nick do oficial</label>
           <input id="novo-lider" type="text" placeholder="Ex.: DEAD OFICIAL" maxlength="40" required>
@@ -521,7 +519,7 @@
     <div id="painel-permissoes" class="painel oculto">
       <div class="cartao">
         <h2>Permissões por patente</h2>
-        <p class="dica">A patente manda no acesso. Liga ou desliga cada permissão — vale na hora pra todos da patente, no site e no banco. Só altera quem tem permissão de gerenciar patentes/permissões.</p>
+        <details class="como-funciona"><summary>Como funciona</summary><p class="dica">A patente manda no acesso. Liga ou desliga cada permissão — vale na hora pra todos da patente, no site e no banco. Só altera quem tem permissão de gerenciar patentes/permissões.</p></details>
         <label for="permissoes-patente">Patente</label>
         <select id="permissoes-patente"></select>
         <div id="lista-permissoes"></div>
@@ -569,6 +567,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=63"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>

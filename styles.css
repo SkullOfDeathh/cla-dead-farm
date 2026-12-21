@@ -1,3 +1,7 @@
+/* Rajdhani hospedada no próprio site (antes vinha do Google Fonts). Licença OFL em fonts/. */
+@font-face { font-family: "Rajdhani"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/rajdhani-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/rajdhani-latin-700-normal.woff2") format("woff2"); }
+
 /* DEAD FARM (DF) — Clã Dead · Skull of Death · Oxide Mobile
    Identidade: preto fosco + vermelho sangue, mobile-first
    v30 — acabamento visual (tokens, ritmo, alvos de toque, estados) */
@@ -1806,3 +1810,38 @@ details.cartao > summary h2 { display: inline; }
   /* Ranking: coluna da direita estreita, nome com mais espaço */
   .ranking-lista .ranking-pct { min-width: 64px; max-width: 92px; gap: 4px; }
 }
+
+/* ============================================================
+   v64 — "Como funciona" recolhido, avisos do app
+   ============================================================ */
+.como-funciona { margin: -4px 0 var(--esp-3); }
+.como-funciona > summary {
+  display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; list-style: none;
+  color: var(--texto-fraco); font-size: 0.82rem; font-weight: 700;
+  padding: 4px 0; border-radius: 6px;
+}
+.como-funciona > summary::-webkit-details-marker { display: none; }
+.como-funciona > summary::before {
+  content: "?"; display: inline-grid; place-items: center;
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 1px solid var(--borda); font-size: 0.72rem; line-height: 1;
+}
+.como-funciona[open] > summary { color: var(--texto); }
+.como-funciona > summary:focus-visible { outline: 2px solid var(--vermelho-vivo); outline-offset: 2px; }
+.como-funciona > .dica { margin-top: 6px; }
+
+.caixa-confirmar {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--borda);
+  border-top: 2px solid var(--vermelho);
+  border-radius: var(--raio-g);
+  background: var(--superficie-2);
+  color: var(--texto);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.caixa-confirmar::backdrop { background: rgba(0, 0, 0, 0.65); }
+.caixa-confirmar-texto { margin: 0 0 18px; white-space: pre-wrap; line-height: 1.5; max-height: 60vh; overflow: auto; overflow-wrap: anywhere; }
+.caixa-confirmar-acoes { display: flex; gap: 10px; justify-content: flex-end; }
+.caixa-confirmar-acoes .btn { flex: 1; }
